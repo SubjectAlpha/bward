@@ -1,0 +1,11 @@
+[package]
+name = "bward-clipboard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+arboard   = { workspace = true }
+thiserror = { workspace = true }
+tracing   = { workspace = true }
