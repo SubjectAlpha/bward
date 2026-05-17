@@ -11,7 +11,7 @@ use tokio::net::UnixListener;
 use tokio::sync::{Mutex, Notify};
 use tracing::{error, info};
 
-use crate::session::{serve, ConfigSource, SharedBackend};
+use crate::session::{serve, Activity, ConfigSource, SharedActivity, SharedBackend};
 
 pub fn default_socket_path() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
@@ -43,7 +43,20 @@ pub async fn run_agent(
     info!("bward-agent listening on {}", socket_path.display());
 
     let shared: SharedBackend = Arc::new(Mutex::new(backend));
+    let activity: SharedActivity = Arc::new(Activity::new());
+    activity.touch();
     let stop = Arc::new(Notify::new());
+
+    // Load auto-lock duration from config; 15 min default if no config.
+    let auto_lock_secs: u64 = bward_core::Config::load_from(&config.path)
+        .ok()
+        .flatten()
+        .map(|c| u64::from(c.auto_lock_minutes) * 60)
+        .unwrap_or(15 * 60);
+
+    let mut idle_tick = tokio::time::interval(std::time::Duration::from_secs(30));
+    // Skip the immediate tick that interval emits on first .tick().
+    idle_tick.tick().await;
 
     loop {
         let stop_signal = stop.clone();
@@ -52,6 +65,16 @@ pub async fn run_agent(
                 info!("agent shutdown requested");
                 break;
             }
+            _ = idle_tick.tick() => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs()).unwrap_or(0);
+                if now.saturating_sub(activity.last()) >= auto_lock_secs {
+                    info!("auto-lock fired (idle {}s)", now - activity.last());
+                    let mut g = shared.lock().await;
+                    g.lock().await;
+                }
+            }
             accept = listener.accept() => {
                 let (mut stream, _) = match accept {
                     Ok(a) => a,
@@ -59,9 +82,10 @@ pub async fn run_agent(
                 };
                 let backend = shared.clone();
                 let cfg = config.clone();
+                let act = activity.clone();
                 let stop = stop.clone();
                 tokio::spawn(async move {
-                    match serve(&mut stream, backend, cfg).await {
+                    match serve(&mut stream, backend, cfg, act).await {
                         Ok(true) => { stop.notify_one(); }
                         Ok(false) => {}
                         Err(e) => error!("session error: {e}"),

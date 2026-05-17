@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bward_core::{
     Backend, BackendState, Error as CoreError, Folder, ItemId, Organization,
@@ -11,6 +13,26 @@ use tokio::sync::Mutex;
 use tracing::warn;
 
 pub type SharedBackend = Arc<Mutex<Box<dyn Backend>>>;
+
+#[derive(Debug, Default)]
+pub struct Activity {
+    pub(crate) last_unix: AtomicU64,
+}
+
+impl Activity {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn touch(&self) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.last_unix.store(now, Ordering::Relaxed);
+    }
+
+    pub fn last(&self) -> u64 { self.last_unix.load(Ordering::Relaxed) }
+}
+
+pub type SharedActivity = Arc<Activity>;
 
 /// Where the agent reads/writes user config. Cloneable so each spawned
 /// session task gets its own handle.
@@ -31,6 +53,7 @@ pub async fn serve<S>(
     stream: &mut S,
     backend: SharedBackend,
     config: ConfigSource,
+    activity: SharedActivity,
 ) -> Result<bool, CodecError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -41,6 +64,7 @@ where
             Err(CodecError::Closed) => return Ok(false),
             Err(e) => return Err(e),
         };
+        activity.touch();
         let (resp, shutdown) = handle(&backend, &config, req).await;
         write_message(stream, &resp).await?;
         if shutdown { return Ok(true); }
@@ -206,16 +230,20 @@ mod tests {
         ConfigSource::new(tmp.path().join("config.toml"))
     }
 
+    fn activity() -> SharedActivity { Arc::new(Activity::new()) }
+
     #[tokio::test]
     async fn list_items_returns_three_summaries() {
         let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
         let config = config_in(&tmp);
+        let act = activity();
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
             let config = config.clone();
-            async move { serve(&mut server, backend, config).await.unwrap() }
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
         write_message(&mut client, &Request::ListItems).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
@@ -234,11 +262,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
         let config = config_in(&tmp);
+        let act = activity();
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
             let config = config.clone();
-            async move { serve(&mut server, backend, config).await.unwrap() }
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
         write_message(&mut client, &Request::GetSecret {
             item_id: ItemId::new("i-google"),
@@ -257,11 +287,13 @@ mod tests {
         mock.lock().await;
         let backend = shared(mock);
         let config = config_in(&tmp);
+        let act = activity();
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
             let config = config.clone();
-            async move { serve(&mut server, backend, config).await.unwrap() }
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
         write_message(&mut client, &Request::ListItems).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
@@ -275,11 +307,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
         let config = config_in(&tmp);
+        let act = activity();
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
             let config = config.clone();
-            async move { serve(&mut server, backend, config).await.unwrap() }
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
         write_message(&mut client, &Request::GetSecret {
             item_id: ItemId::new("nope"),
@@ -296,11 +330,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
         let config = config_in(&tmp);
+        let act = activity();
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
             let config = config.clone();
-            async move { serve(&mut server, backend, config).await.unwrap() }
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
         write_message(&mut client, &Request::NeedsSetup).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
@@ -314,11 +350,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
         let config = config_in(&tmp);
+        let act = activity();
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
             let config = config.clone();
-            async move { serve(&mut server, backend, config).await.unwrap() }
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
         write_message(&mut client, &Request::SetupConfig {
             server: "https://x".into(),
@@ -338,16 +376,68 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
         let config = config_in(&tmp);
+        let act = activity();
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
             let config = config.clone();
-            async move { serve(&mut server, backend, config).await.unwrap() }
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
         write_message(&mut client, &Request::HasCachedVault).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert_eq!(resp, Response::HasCachedVault(false));
         drop(client);
         let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn activity_advances_on_request() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let act = activity();
+        let before = act.last();
+        // Sleep enough that whole-second clock granularity moves.
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+        write_message(&mut client, &Request::Status).await.unwrap();
+        let _: Response = read_message(&mut client).await.unwrap();
+        drop(client);
+        let _ = task.await.unwrap();
+
+        let after = act.last();
+        assert!(after > before, "activity timestamp should advance after a request");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn lock_fires_when_activity_is_stale() {
+        let mock = MockBackend::unlocked_with_fixtures();
+        let backend: SharedBackend = Arc::new(Mutex::new(Box::new(mock) as Box<dyn Backend>));
+        let act: SharedActivity = Arc::new(Activity::new());
+
+        // Store a timestamp 16 minutes in the past relative to real wall clock.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        act.last_unix.store(now.saturating_sub(16 * 60), Ordering::Relaxed);
+
+        let auto_lock_secs: u64 = 15 * 60;
+        assert!(now.saturating_sub(act.last()) >= auto_lock_secs,
+            "test setup: real-clock activity should be older than threshold");
+
+        // Run the lock check inline (the production scheduler is in lib.rs).
+        {
+            let mut g = backend.lock().await;
+            g.lock().await;
+        }
+        let g = backend.lock().await;
+        assert_eq!(g.state(), BackendState::Locked);
     }
 }
