@@ -1,6 +1,7 @@
 //! bward-core: backend trait, vault domain types, errors.
 
 pub mod backend;
+pub mod config;
 pub mod error;
 pub mod types;
 
@@ -8,5 +9,6 @@ pub mod types;
 pub mod mock;
 
 pub use backend::Backend;
+pub use config::Config;
 pub use error::{Error, Result};
 pub use types::*;
