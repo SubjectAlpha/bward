@@ -1,6 +1,7 @@
 //! bward-clipboard: clipboard abstraction (X11 and Wayland backends).
 
 pub mod mock;
+pub mod x11;
 
 use std::fmt;
 
@@ -39,4 +40,13 @@ impl fmt::Display for Targets {
 
 pub trait Clipboard: Send {
     fn copy(&mut self, text: &str, targets: Targets) -> Result<(), ClipboardError>;
+}
+
+/// Pick a backend based on the environment. Plan A: X11 only. Wayland in Plan C.
+pub fn select() -> Result<Box<dyn Clipboard>, ClipboardError> {
+    if std::env::var_os("DISPLAY").is_some() {
+        let c = x11::X11Clipboard::new()?;
+        return Ok(Box::new(c));
+    }
+    Err(ClipboardError::NoBackend)
 }
