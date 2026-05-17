@@ -1,0 +1,149 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ItemId(pub String);
+
+impl ItemId {
+    pub fn new(s: impl Into<String>) -> Self { Self(s.into()) }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FolderId(pub String);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OrgId(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BackendState { LoggedOut, Locked, Unlocked }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MfaMethod { Totp, Email }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LoginOutcome {
+    Unlocked,
+    MfaRequired(Vec<MfaMethod>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    pub id: FolderId,
+    pub name: String,
+    pub org: Option<OrgId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Organization {
+    pub id: OrgId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ItemKind { Login, Note, Card, Identity }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultItemSummary {
+    pub id: ItemId,
+    pub name: String,
+    pub username: Option<String>,
+    pub uri_host: Option<String>,
+    pub kind: ItemKind,
+    pub folder: Option<FolderId>,
+    pub org: Option<OrgId>,
+    pub has_totp: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoginItem {
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub totp_secret: Option<String>,
+    pub uris: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteItem { pub body: String }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardItem {
+    pub cardholder: Option<String>,
+    pub number: Option<String>,
+    pub brand: Option<String>,
+    pub exp_month: Option<String>,
+    pub exp_year: Option<String>,
+    pub cvv: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IdentityItem {
+    pub title: Option<String>,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub address: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultItem {
+    pub summary: VaultItemSummary,
+    pub data: VaultItemData,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VaultItemData {
+    Login(LoginItem),
+    Note(NoteItem),
+    Card(CardItem),
+    Identity(IdentityItem),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotpCode {
+    pub code: String,
+    pub expires_at_unix: u64,
+    pub period_seconds: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_id_roundtrip_serde() {
+        let id = ItemId::new("abc");
+        let s = serde_json::to_string(&id).unwrap();
+        assert_eq!(s, "\"abc\"");
+        let back: ItemId = serde_json::from_str(&s).unwrap();
+        assert_eq!(back, id);
+    }
+
+    #[test]
+    fn vault_item_summary_serde_roundtrip() {
+        let s = VaultItemSummary {
+            id: ItemId::new("1"),
+            name: "Google".into(),
+            username: Some("me@x".into()),
+            uri_host: Some("accounts.google.com".into()),
+            kind: ItemKind::Login,
+            folder: None,
+            org: None,
+            has_totp: true,
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        let back: VaultItemSummary = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn login_outcome_mfa_variant_serializes() {
+        let o = LoginOutcome::MfaRequired(vec![MfaMethod::Totp, MfaMethod::Email]);
+        let json = serde_json::to_string(&o).unwrap();
+        assert!(json.contains("MfaRequired"));
+        assert!(json.contains("Totp"));
+        let back: LoginOutcome = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, o);
+    }
+}
