@@ -18,8 +18,11 @@ pub enum Field {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     Status,
+    NeedsSetup,
+    SetupConfig { server: String, email: String },
+    HasCachedVault,
     Login { email: String, server: String, password: String },
-    SubmitMfa { code: String, method: MfaMethod },
+    SubmitMfa { code: String, method: MfaMethod, trust_device: bool },
     Unlock { password: String },
     Lock,
     Sync,
@@ -35,6 +38,8 @@ pub enum Request {
 pub enum Response {
     Ok,
     State(BackendState),
+    Setup { needs_setup: bool, server: Option<String>, email: Option<String> },
+    HasCachedVault(bool),
     MfaRequired(Vec<MfaMethod>),
     Items(Vec<VaultItemSummary>),
     Folders(Vec<Folder>),
@@ -66,5 +71,46 @@ mod tests {
         let json = serde_json::to_string(&resp).unwrap();
         let back: Response = serde_json::from_str(&json).unwrap();
         assert_eq!(back, resp);
+    }
+
+    #[test]
+    fn needs_setup_request_roundtrips() {
+        let req = Request::NeedsSetup;
+        let json = serde_json::to_string(&req).unwrap();
+        let back: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
+    }
+
+    #[test]
+    fn setup_response_roundtrips() {
+        let resp = Response::Setup {
+            needs_setup: false,
+            server: Some("https://vault.bitwarden.com".into()),
+            email: Some("me@x".into()),
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        let back: Response = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, resp);
+    }
+
+    #[test]
+    fn submit_mfa_carries_trust_device_flag() {
+        let req = Request::SubmitMfa {
+            code: "123456".into(),
+            method: MfaMethod::Totp,
+            trust_device: true,
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        assert!(json.contains("\"trust_device\":true"));
+        let back: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
+    }
+
+    #[test]
+    fn has_cached_vault_response_roundtrips() {
+        let r = Response::HasCachedVault(true);
+        let j = serde_json::to_string(&r).unwrap();
+        let back: Response = serde_json::from_str(&j).unwrap();
+        assert_eq!(back, r);
     }
 }

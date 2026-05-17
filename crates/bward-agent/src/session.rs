@@ -50,7 +50,7 @@ async fn handle(backend: &SharedBackend, req: Request) -> (Response, bool) {
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
-        Request::SubmitMfa { code, method } => {
+        Request::SubmitMfa { code, method, trust_device: _ } => {
             let mut g = backend.lock().await;
             match g.submit_mfa(&code, method).await {
                 Ok(()) => (Response::State(g.state()), false),
@@ -116,6 +116,9 @@ async fn handle(backend: &SharedBackend, req: Request) -> (Response, bool) {
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
+        Request::NeedsSetup => (Response::Error("not implemented".into()), false),
+        Request::SetupConfig { .. } => (Response::Error("not implemented".into()), false),
+        Request::HasCachedVault => (Response::Error("not implemented".into()), false),
         Request::Shutdown => (Response::Ok, true),
     }
 }
