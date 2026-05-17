@@ -25,6 +25,7 @@ bward-agent      = { path = "crates/bward-agent" }
 bward-tui        = { path = "crates/bward-tui" }
 
 tokio        = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process", "signal"] }
+tokio-stream = "0.1"
 serde        = { version = "1", features = ["derive"] }
 serde_json   = "1"
 thiserror    = "2"
