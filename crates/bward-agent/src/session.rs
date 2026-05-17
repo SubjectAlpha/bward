@@ -31,6 +31,11 @@ where
     }
 }
 
+fn require_unlocked(state: BackendState) -> Option<Response> {
+    if state == BackendState::Unlocked { None }
+    else { Some(Response::Error("vault is locked".into())) }
+}
+
 async fn handle(backend: &SharedBackend, req: Request) -> (Response, bool) {
     match req {
         Request::Status => {
@@ -73,22 +78,26 @@ async fn handle(backend: &SharedBackend, req: Request) -> (Response, bool) {
         }
         Request::ListItems => {
             let g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
             let summaries: Vec<VaultItemSummary> =
                 g.items().iter().map(|i| i.summary.clone()).collect();
             (Response::Items(summaries), false)
         }
         Request::ListFolders => {
             let g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
             let v: Vec<Folder> = g.folders().to_vec();
             (Response::Folders(v), false)
         }
         Request::ListOrganizations => {
             let g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
             let v: Vec<Organization> = g.organizations().to_vec();
             (Response::Organizations(v), false)
         }
         Request::GetSecret { item_id, field } => {
             let g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
             match get_field(g.items(), &item_id, &field) {
                 Ok(s) => (Response::Secret(s), false),
                 Err(e) => (Response::Error(e.to_string()), false),
@@ -96,6 +105,7 @@ async fn handle(backend: &SharedBackend, req: Request) -> (Response, bool) {
         }
         Request::GetTotp { item_id } => {
             let g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
             match g.totp_code(&item_id).await {
                 Ok(Some(c)) => (Response::Totp {
                     code: c.code,
@@ -184,6 +194,23 @@ mod tests {
         }).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert_eq!(resp, Response::Secret("hunter2".into()));
+        drop(client);
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn list_items_when_locked_returns_error() {
+        let mut mock = MockBackend::unlocked_with_fixtures();
+        mock.lock().await;
+        let backend = shared(mock);
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            async move { serve(&mut server, backend).await.unwrap() }
+        });
+        write_message(&mut client, &Request::ListItems).await.unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert!(matches!(resp, Response::Error(_)));
         drop(client);
         let _ = task.await.unwrap();
     }

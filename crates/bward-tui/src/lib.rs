@@ -61,8 +61,16 @@ where
         let event = event?;
         if let Event::Key(key) = event {
             if let Some(action) = key_to_action(key) {
-                let quit = apply(app, action, stream, clipboard).await?;
-                if quit { break; }
+                match apply(app, action, stream, clipboard).await {
+                    Ok(true) => break,
+                    Ok(false) => {}
+                    Err(e) => {
+                        app.status = Some(format!("agent error: {e} — press any key to quit"));
+                        terminal.draw(|f| ui::render(f, app))?;
+                        let _ = events.next().await;
+                        break;
+                    }
+                }
             }
         }
     }
