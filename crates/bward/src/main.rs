@@ -43,8 +43,10 @@ async fn main() -> Result<()> {
 }
 
 async fn run_agent_cmd(socket: PathBuf) -> Result<()> {
-    let backend = Box::new(bward_core::mock::MockBackend::unlocked_with_fixtures());
-    bward_agent::run_agent(&socket, backend).await
+    let config_path = bward_core::Config::default_path();
+    let config = bward_agent::session::ConfigSource::new(config_path);
+    let backend = Box::new(bward_core::mock::MockBackend::new());
+    bward_agent::run_agent(&socket, backend, config).await
 }
 
 async fn run_tui_cmd(socket: PathBuf) -> Result<()> {

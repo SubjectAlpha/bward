@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bward_core::{
@@ -11,11 +12,26 @@ use tracing::warn;
 
 pub type SharedBackend = Arc<Mutex<Box<dyn Backend>>>;
 
+/// Where the agent reads/writes user config. Cloneable so each spawned
+/// session task gets its own handle.
+#[derive(Debug, Clone)]
+pub struct ConfigSource {
+    pub path: PathBuf,
+}
+
+impl ConfigSource {
+    pub fn new(path: PathBuf) -> Self { Self { path } }
+}
+
 /// Handle a single client connection: read requests, dispatch, write responses,
 /// until the client disconnects, sends Shutdown, or the stream errors.
 /// Returns Ok(true) if the client requested Shutdown (caller should stop the
 /// agent), Ok(false) on normal disconnect.
-pub async fn serve<S>(stream: &mut S, backend: SharedBackend) -> Result<bool, CodecError>
+pub async fn serve<S>(
+    stream: &mut S,
+    backend: SharedBackend,
+    config: ConfigSource,
+) -> Result<bool, CodecError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -25,7 +41,7 @@ where
             Err(CodecError::Closed) => return Ok(false),
             Err(e) => return Err(e),
         };
-        let (resp, shutdown) = handle(&backend, req).await;
+        let (resp, shutdown) = handle(&backend, &config, req).await;
         write_message(stream, &resp).await?;
         if shutdown { return Ok(true); }
     }
@@ -36,7 +52,7 @@ fn require_unlocked(state: BackendState) -> Option<Response> {
     else { Some(Response::Error("vault is locked".into())) }
 }
 
-async fn handle(backend: &SharedBackend, req: Request) -> (Response, bool) {
+async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) -> (Response, bool) {
     match req {
         Request::Status => {
             let g = backend.lock().await;
@@ -116,9 +132,32 @@ async fn handle(backend: &SharedBackend, req: Request) -> (Response, bool) {
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
-        Request::NeedsSetup => (Response::Error("not implemented".into()), false),
-        Request::SetupConfig { .. } => (Response::Error("not implemented".into()), false),
-        Request::HasCachedVault => (Response::Error("not implemented".into()), false),
+        Request::NeedsSetup => {
+            match bward_core::Config::load_from(&config.path) {
+                Ok(None) => (Response::Setup { needs_setup: true, server: None, email: None }, false),
+                Ok(Some(c)) => (Response::Setup {
+                    needs_setup: false,
+                    server: Some(c.server_url),
+                    email: Some(c.email),
+                }, false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
+        Request::SetupConfig { server, email } => {
+            let cfg = bward_core::Config {
+                server_url: server,
+                email,
+                auto_lock_minutes: 15,
+            };
+            match cfg.save_to(&config.path) {
+                Ok(()) => (Response::Ok, false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
+        Request::HasCachedVault => {
+            // B4 will check for vault.enc on disk; for B1 there is no cache.
+            (Response::HasCachedVault(false), false)
+        }
         Request::Shutdown => (Response::Ok, true),
     }
 }
@@ -163,13 +202,20 @@ mod tests {
         Arc::new(Mutex::new(boxed))
     }
 
+    fn config_in(tmp: &tempfile::TempDir) -> ConfigSource {
+        ConfigSource::new(tmp.path().join("config.toml"))
+    }
+
     #[tokio::test]
     async fn list_items_returns_three_summaries() {
+        let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
-            async move { serve(&mut server, backend).await.unwrap() }
+            let config = config.clone();
+            async move { serve(&mut server, backend, config).await.unwrap() }
         });
         write_message(&mut client, &Request::ListItems).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
@@ -185,11 +231,14 @@ mod tests {
 
     #[tokio::test]
     async fn get_secret_password_returns_value() {
+        let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
-            async move { serve(&mut server, backend).await.unwrap() }
+            let config = config.clone();
+            async move { serve(&mut server, backend, config).await.unwrap() }
         });
         write_message(&mut client, &Request::GetSecret {
             item_id: ItemId::new("i-google"),
@@ -203,13 +252,16 @@ mod tests {
 
     #[tokio::test]
     async fn list_items_when_locked_returns_error() {
+        let tmp = tempfile::tempdir().unwrap();
         let mut mock = MockBackend::unlocked_with_fixtures();
         mock.lock().await;
         let backend = shared(mock);
+        let config = config_in(&tmp);
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
-            async move { serve(&mut server, backend).await.unwrap() }
+            let config = config.clone();
+            async move { serve(&mut server, backend, config).await.unwrap() }
         });
         write_message(&mut client, &Request::ListItems).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
@@ -220,11 +272,14 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_item_returns_error() {
+        let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
         let (mut client, mut server) = duplex(8192);
         let task = tokio::spawn({
             let backend = backend.clone();
-            async move { serve(&mut server, backend).await.unwrap() }
+            let config = config.clone();
+            async move { serve(&mut server, backend, config).await.unwrap() }
         });
         write_message(&mut client, &Request::GetSecret {
             item_id: ItemId::new("nope"),
@@ -232,6 +287,66 @@ mod tests {
         }).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert!(matches!(resp, Response::Error(_)));
+        drop(client);
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn needs_setup_true_when_no_config_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            async move { serve(&mut server, backend, config).await.unwrap() }
+        });
+        write_message(&mut client, &Request::NeedsSetup).await.unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert_eq!(resp, Response::Setup { needs_setup: true, server: None, email: None });
+        drop(client);
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn setup_config_persists_to_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            async move { serve(&mut server, backend, config).await.unwrap() }
+        });
+        write_message(&mut client, &Request::SetupConfig {
+            server: "https://x".into(),
+            email: "me@y".into(),
+        }).await.unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert_eq!(resp, Response::Ok);
+        drop(client);
+        let _ = task.await.unwrap();
+        let written = bward_core::Config::load_from(&config.path).unwrap().unwrap();
+        assert_eq!(written.server_url, "https://x");
+        assert_eq!(written.email, "me@y");
+    }
+
+    #[tokio::test]
+    async fn has_cached_vault_returns_false_in_b1() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            async move { serve(&mut server, backend, config).await.unwrap() }
+        });
+        write_message(&mut client, &Request::HasCachedVault).await.unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert_eq!(resp, Response::HasCachedVault(false));
         drop(client);
         let _ = task.await.unwrap();
     }

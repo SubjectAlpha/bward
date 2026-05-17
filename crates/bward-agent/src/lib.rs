@@ -11,7 +11,7 @@ use tokio::net::UnixListener;
 use tokio::sync::{Mutex, Notify};
 use tracing::{error, info};
 
-use crate::session::{serve, SharedBackend};
+use crate::session::{serve, ConfigSource, SharedBackend};
 
 pub fn default_socket_path() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
@@ -28,7 +28,11 @@ pub fn default_pid_path() -> PathBuf {
 }
 
 /// Run the agent until something signals Shutdown.
-pub async fn run_agent(socket_path: &Path, backend: Box<dyn Backend>) -> Result<()> {
+pub async fn run_agent(
+    socket_path: &Path,
+    backend: Box<dyn Backend>,
+    config: ConfigSource,
+) -> Result<()> {
     if socket_path.exists() {
         std::fs::remove_file(socket_path)
             .with_context(|| format!("removing stale socket at {}", socket_path.display()))?;
@@ -54,9 +58,10 @@ pub async fn run_agent(socket_path: &Path, backend: Box<dyn Backend>) -> Result<
                     Err(e) => { error!("accept failed: {e}"); continue; }
                 };
                 let backend = shared.clone();
+                let cfg = config.clone();
                 let stop = stop.clone();
                 tokio::spawn(async move {
-                    match serve(&mut stream, backend).await {
+                    match serve(&mut stream, backend, cfg).await {
                         Ok(true) => { stop.notify_one(); }
                         Ok(false) => {}
                         Err(e) => error!("session error: {e}"),

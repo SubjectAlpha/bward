@@ -23,6 +23,8 @@ async fn main() -> Result<()> {
 
     let args = Args::parse();
     let socket = args.socket.unwrap_or_else(bward_agent::default_socket_path);
-    let backend = Box::new(MockBackend::unlocked_with_fixtures());
-    bward_agent::run_agent(&socket, backend).await
+    let config_path = bward_core::Config::default_path();
+    let config = bward_agent::session::ConfigSource::new(config_path);
+    let backend = Box::new(MockBackend::new());
+    bward_agent::run_agent(&socket, backend, config).await
 }
