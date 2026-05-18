@@ -1,0 +1,118 @@
+//! Login screen: master password entry. Email + server come from config
+//! (the agent loads them and surfaces via Status/NeedsSetup queries).
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::{Constraint, Direction, Layout};
+use ratatui::prelude::Frame;
+use ratatui::widgets::{Block, Borders, Paragraph};
+
+use crate::widgets::TextInput;
+
+#[derive(Debug)]
+pub struct LoginState {
+    pub email: String,
+    pub password: TextInput,
+    pub error: Option<String>,
+}
+
+impl LoginState {
+    pub fn new(email: String) -> Self {
+        Self { email, password: TextInput::new(true), error: None }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LoginAction {
+    None,
+    Submit { password: String },
+    Abort,
+}
+
+pub fn handle_key(state: &mut LoginState, key: KeyEvent) -> LoginAction {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        return LoginAction::Abort;
+    }
+    if key.code == KeyCode::Enter {
+        if state.password.value().is_empty() {
+            state.error = Some("master password is required".into());
+            return LoginAction::None;
+        }
+        return LoginAction::Submit { password: state.password.value().to_string() };
+    }
+    state.password.handle_key(key);
+    LoginAction::None
+}
+
+pub fn render(f: &mut Frame<'_>, state: &LoginState) {
+    let area = f.area();
+    let outer = Block::default().borders(Borders::ALL).title("bward · login");
+    let inner = outer.inner(area);
+    f.render_widget(outer, area);
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),  // email line
+            Constraint::Length(1),  // password line
+            Constraint::Length(1),  // spacer
+            Constraint::Length(1),  // error
+            Constraint::Length(1),  // help
+        ])
+        .split(inner);
+
+    f.render_widget(Paragraph::new(format!("Email  {}", state.email)), rows[0]);
+
+    let pw_row = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(18), Constraint::Min(1)])
+        .split(rows[1]);
+    f.render_widget(Paragraph::new("Master password"), pw_row[0]);
+    state.password.render_into(pw_row[1], f, true);
+
+    if let Some(err) = &state.error {
+        f.render_widget(Paragraph::new(err.clone()), rows[3]);
+    }
+    f.render_widget(
+        Paragraph::new("Enter to log in · ^C to abort"),
+        rows[4],
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+
+    #[test]
+    fn submitting_returns_password() {
+        let mut s = LoginState::new("me@x".into());
+        for c in "hunter2".chars() {
+            handle_key(&mut s, k(KeyCode::Char(c)));
+        }
+        let act = handle_key(&mut s, k(KeyCode::Enter));
+        assert_eq!(act, LoginAction::Submit { password: "hunter2".into() });
+    }
+
+    #[test]
+    fn empty_submit_shows_error() {
+        let mut s = LoginState::new("me@x".into());
+        let act = handle_key(&mut s, k(KeyCode::Enter));
+        assert_eq!(act, LoginAction::None);
+        assert!(s.error.is_some());
+    }
+
+    #[test]
+    fn ctrl_c_aborts() {
+        let mut s = LoginState::new("me@x".into());
+        let act = handle_key(&mut s, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        assert_eq!(act, LoginAction::Abort);
+    }
+
+    #[test]
+    fn password_is_masked() {
+        let s = LoginState::new("me@x".into());
+        assert!(s.password.mask);
+    }
+}
