@@ -38,3 +38,15 @@ arboard      = "3"
 nix          = { version = "0.29", features = ["process", "fs"] }
 tracing      = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+aes      = "0.9"
+cbc      = "0.2"
+hmac     = "0.13"
+sha2     = "0.11"
+pbkdf2   = { version = "0.13", default-features = false, features = ["hmac", "sha2"] }
+argon2   = "0.5"
+hkdf     = "0.13"
+rsa      = "0.9"
+base64   = "0.22"
+zeroize  = { version = "1.8", features = ["derive"] }
+subtle   = "2.6"
