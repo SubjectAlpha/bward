@@ -86,12 +86,12 @@ impl EncString {
         Ok(Self { kind, data, iv, mac })
     }
 
-    /// Decrypt with a symmetric stretched key (types 1, 2).
+    /// Decrypt with a symmetric stretched key (type 2 only).
     pub fn decrypt_symmetric(&self, key: &StretchedKey) -> Result<Vec<u8>, CryptoError> {
         match self.kind {
             EncStringKind::AesCbc256B64 => Err(CryptoError::UnsupportedType(0)),
-            EncStringKind::AesCbc128HmacSha256B64
-            | EncStringKind::AesCbc256HmacSha256B64 => {
+            EncStringKind::AesCbc128HmacSha256B64 => Err(CryptoError::UnsupportedType(1)),
+            EncStringKind::AesCbc256HmacSha256B64 => {
                 let iv = self.iv.as_deref().ok_or(CryptoError::InvalidEncStringFormat)?;
                 let mac = self.mac.as_deref().ok_or(CryptoError::InvalidEncStringFormat)?;
                 aes_cbc_hmac_decrypt(&key.enc, &key.mac, iv, &self.data, mac)
@@ -100,12 +100,12 @@ impl EncString {
         }
     }
 
-    /// Decrypt with an organization key (types 1, 2 only — same code path).
+    /// Decrypt with an organization key (type 2 only).
     pub fn decrypt_with_org(&self, key: &OrgKey) -> Result<Vec<u8>, CryptoError> {
         match self.kind {
             EncStringKind::AesCbc256B64 => Err(CryptoError::UnsupportedType(0)),
-            EncStringKind::AesCbc128HmacSha256B64
-            | EncStringKind::AesCbc256HmacSha256B64 => {
+            EncStringKind::AesCbc128HmacSha256B64 => Err(CryptoError::UnsupportedType(1)),
+            EncStringKind::AesCbc256HmacSha256B64 => {
                 let iv = self.iv.as_deref().ok_or(CryptoError::InvalidEncStringFormat)?;
                 let mac = self.mac.as_deref().ok_or(CryptoError::InvalidEncStringFormat)?;
                 aes_cbc_hmac_decrypt(&key.enc, &key.mac, iv, &self.data, mac)
@@ -126,9 +126,12 @@ impl EncString {
             | EncStringKind::Rsa2048OaepSha1B64
             | EncStringKind::Rsa2048OaepSha256HmacSha256B64
             | EncStringKind::Rsa2048OaepSha1HmacSha256B64 => {
-                // Types 5/6 add an HMAC over the ciphertext; we accept the RSA
-                // ciphertext as authoritative (the RSA decrypt itself
-                // authenticates the inner content via the OAEP padding check).
+                // TODO(B3): types 5/6 carry an HMAC tag over the RSA ciphertext.
+                // The reference SDK verifies it before RSA-decrypting. We currently
+                // skip it — OAEP padding authenticates the inner plaintext, but
+                // not the ciphertext envelope. Revisit when types 5/6 actually
+                // appear in real vault data; for now no modern Bitwarden account
+                // emits these.
                 crate::crypto::asym::rsa_oaep_decrypt(private_key_der, &self.data, use_sha256)
             }
             _ => Err(CryptoError::UnsupportedType(self.kind_id())),
@@ -265,5 +268,16 @@ mod tests {
         let key = StretchedKey::new(EncKey::from_bytes([0; 32]), MacKey::from_bytes([0; 32]));
         let err = parsed.decrypt_symmetric(&key).unwrap_err();
         assert!(matches!(err, CryptoError::UnsupportedType(0)));
+    }
+
+    #[test]
+    fn type_1_decrypt_symmetric_refused() {
+        let iv = b64_encode(&[0x11u8; 16]);
+        let ct = b64_encode(&[0x22u8; 16]);
+        let mac = b64_encode(&[0x33u8; 32]);
+        let parsed = EncString::parse(&format!("1.{iv}|{ct}|{mac}")).unwrap();
+        let key = StretchedKey::new(EncKey::from_bytes([0; 32]), MacKey::from_bytes([0; 32]));
+        let err = parsed.decrypt_symmetric(&key).unwrap_err();
+        assert!(matches!(err, CryptoError::UnsupportedType(1)));
     }
 }
