@@ -40,7 +40,7 @@ tracing      = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 aes      = "0.9"
-cbc      = "0.2"
+cbc      = { version = "0.2", features = ["alloc"] }
 hmac     = "0.13"
 sha2     = "0.11"
 pbkdf2   = { version = "0.13", default-features = false, features = ["hmac", "sha2"] }
