@@ -1,7 +1,7 @@
 //! bward-tui: ratatui frontend that talks to the agent.
 
 pub mod app;
-pub mod ui;
+pub mod screens;
 pub mod widgets;
 
 use std::io;
@@ -57,7 +57,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     loop {
-        terminal.draw(|f| ui::render(f, app))?;
+        terminal.draw(|f| screens::main::render(f, app))?;
         let Some(event) = events.next().await else { break };
         let event = event?;
         if let Event::Key(key) = event {
@@ -67,7 +67,7 @@ where
                     Ok(false) => {}
                     Err(e) => {
                         app.status = Some(format!("agent error: {e} — press any key to quit"));
-                        terminal.draw(|f| ui::render(f, app))?;
+                        terminal.draw(|f| screens::main::render(f, app))?;
                         let _ = events.next().await;
                         break;
                     }

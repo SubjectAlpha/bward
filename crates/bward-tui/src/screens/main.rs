@@ -1,3 +1,5 @@
+//! Main screen: the read-only list of vault items.
+
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
