@@ -2,4 +2,5 @@
 
 pub mod login;
 pub mod main;
+pub mod mfa;
 pub mod setup;
