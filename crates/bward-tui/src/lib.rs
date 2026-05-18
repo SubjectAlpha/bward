@@ -156,6 +156,9 @@ where S: AsyncRead + AsyncWrite + Unpin,
         login::LoginAction::None => Ok(Transition::Stay),
         login::LoginAction::Abort => Ok(Transition::Quit),
         login::LoginAction::Submit { password } => {
+            // The agent reads server URL from its own config (set during Setup),
+            // so the TUI doesn't need to send it here. Sent as empty for now;
+            // a future B2/B4 task may revisit this.
             write_message(stream, &Request::Login {
                 email: state.email.clone(),
                 server: String::new(),

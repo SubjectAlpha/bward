@@ -22,8 +22,10 @@ pub struct MfaState {
 pub enum Field { Method, Code, Trust }
 
 impl MfaState {
-    pub fn new(methods: Vec<MfaMethod>) -> Self {
-        // Default to TOTP if available.
+    pub fn new(mut methods: Vec<MfaMethod>) -> Self {
+        if methods.is_empty() {
+            methods.push(MfaMethod::Totp);
+        }
         let method_idx = methods.iter().position(|m| matches!(m, MfaMethod::Totp))
             .unwrap_or(0);
         Self {
@@ -210,5 +212,12 @@ mod tests {
         let mut s = MfaState::new(vec![MfaMethod::Totp]);
         let act = handle_key(&mut s, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
         assert_eq!(act, MfaAction::Abort);
+    }
+
+    #[test]
+    fn empty_methods_vec_falls_back_to_totp() {
+        let s = MfaState::new(vec![]);
+        assert_eq!(s.methods.len(), 1);
+        assert_eq!(s.selected_method(), MfaMethod::Totp);
     }
 }

@@ -48,9 +48,22 @@ impl Config {
         }
         let body = toml::to_string_pretty(self)
             .map_err(|e| Error::Backend(format!("serialize config: {e}")))?;
-        std::fs::write(path, body)
-            .map_err(|e| Error::Backend(format!("write {}: {e}", path.display())))?;
-        set_file_mode_600(path)?;
+
+        // Atomic write: write to a sibling tempfile, set perms, then rename.
+        let tmp = match path.file_name() {
+            Some(name) => {
+                let mut s = std::ffi::OsString::from(".");
+                s.push(name);
+                s.push(".tmp");
+                path.with_file_name(s)
+            }
+            None => return Err(Error::Backend(format!("invalid config path: {}", path.display()))),
+        };
+        std::fs::write(&tmp, body)
+            .map_err(|e| Error::Backend(format!("write {}: {e}", tmp.display())))?;
+        set_file_mode_600(&tmp)?;
+        std::fs::rename(&tmp, path)
+            .map_err(|e| Error::Backend(format!("rename {} → {}: {e}", tmp.display(), path.display())))?;
         Ok(())
     }
 }
@@ -135,5 +148,18 @@ mod tests {
         fixture().save_to(&path).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn save_is_atomic_via_tempfile_rename() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("c.toml");
+        fixture().save_to(&path).unwrap();
+        // After save, the .tmp file should NOT exist (rename consumed it).
+        let tmp = dir.path().join(".c.toml.tmp");
+        assert!(!tmp.exists(), "tempfile should be renamed away");
+        // And the real file is correct.
+        let back = Config::load_from(&path).unwrap().unwrap();
+        assert_eq!(back, fixture());
     }
 }

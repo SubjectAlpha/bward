@@ -48,11 +48,13 @@ pub async fn run_agent(
     let stop = Arc::new(Notify::new());
 
     // Load auto-lock duration from config; 15 min default if no config.
+    // Clamp to >= 60s to prevent footgun where 0 means "lock immediately".
     let auto_lock_secs: u64 = bward_core::Config::load_from(&config.path)
         .ok()
         .flatten()
         .map(|c| u64::from(c.auto_lock_minutes) * 60)
-        .unwrap_or(15 * 60);
+        .unwrap_or(15 * 60)
+        .max(60);
 
     let mut idle_tick = tokio::time::interval(std::time::Duration::from_secs(30));
     // Skip the immediate tick that interval emits on first .tick().
