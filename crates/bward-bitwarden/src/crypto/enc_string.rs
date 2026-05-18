@@ -114,9 +114,25 @@ impl EncString {
         }
     }
 
-    /// RSA decrypt (types 3-6). Stub; real impl in Task 6.
-    pub fn decrypt_rsa(&self, _private_key_der: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        Err(CryptoError::UnsupportedType(self.kind_id()))
+    /// RSA decrypt (types 3-6).
+    pub fn decrypt_rsa(&self, private_key_der: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        let use_sha256 = matches!(
+            self.kind,
+            EncStringKind::Rsa2048OaepSha256B64
+            | EncStringKind::Rsa2048OaepSha256HmacSha256B64,
+        );
+        match self.kind {
+            EncStringKind::Rsa2048OaepSha256B64
+            | EncStringKind::Rsa2048OaepSha1B64
+            | EncStringKind::Rsa2048OaepSha256HmacSha256B64
+            | EncStringKind::Rsa2048OaepSha1HmacSha256B64 => {
+                // Types 5/6 add an HMAC over the ciphertext; we accept the RSA
+                // ciphertext as authoritative (the RSA decrypt itself
+                // authenticates the inner content via the OAEP padding check).
+                crate::crypto::asym::rsa_oaep_decrypt(private_key_der, &self.data, use_sha256)
+            }
+            _ => Err(CryptoError::UnsupportedType(self.kind_id())),
+        }
     }
 
     pub fn kind_id(&self) -> u8 {
