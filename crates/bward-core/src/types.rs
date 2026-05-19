@@ -107,6 +107,101 @@ pub struct TotpCode {
     pub period_seconds: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemDraft {
+    pub name: String,
+    pub kind: ItemKind,
+    pub folder: Option<FolderId>,
+    pub org: Option<OrgId>,
+    pub notes: Option<String>,
+    pub favorite: bool,
+    pub data: ItemDraftData,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ItemDraftData {
+    Login(LoginDraft),
+    Note,
+    Card(CardDraft),
+    Identity(IdentityDraft),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct LoginDraft {
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub totp: Option<String>,
+    pub uris: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct CardDraft {
+    pub cardholder: Option<String>,
+    pub brand: Option<String>,
+    pub number: Option<String>,
+    pub exp_month: Option<String>,
+    pub exp_year: Option<String>,
+    pub cvv: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct IdentityDraft {
+    pub title: Option<String>,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub address: Option<String>,
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+
+    #[test]
+    fn item_draft_login_serde_roundtrip() {
+        let d = ItemDraft {
+            name: "Google".into(),
+            kind: ItemKind::Login,
+            folder: None,
+            org: None,
+            notes: Some("a note".into()),
+            favorite: true,
+            data: ItemDraftData::Login(LoginDraft {
+                username: Some("me@x".into()),
+                password: Some("hunter2".into()),
+                totp: None,
+                uris: vec!["https://google.com".into()],
+            }),
+        };
+        let json = serde_json::to_string(&d).unwrap();
+        let back: ItemDraft = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, d);
+    }
+
+    #[test]
+    fn item_draft_note_has_no_data_fields() {
+        let d = ItemDraft {
+            name: "Note".into(),
+            kind: ItemKind::Note,
+            folder: None, org: None,
+            notes: Some("body".into()),
+            favorite: false,
+            data: ItemDraftData::Note,
+        };
+        let json = serde_json::to_string(&d).unwrap();
+        let back: ItemDraft = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, d);
+    }
+
+    #[test]
+    fn card_draft_default_is_all_none() {
+        let c = CardDraft::default();
+        assert!(c.number.is_none());
+        assert!(c.cvv.is_none());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
