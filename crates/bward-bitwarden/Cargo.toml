@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+async-trait = { workspace = true }
 bward-core = { workspace = true }
 aes        = { workspace = true }
 cbc        = { workspace = true }

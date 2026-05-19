@@ -1,1 +1,410 @@
 //! BitwardenBackend — implements the bward_core::Backend trait.
+
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use bward_core::{
+    Backend, BackendState, Error as CoreError, Folder as DomainFolder, ItemId,
+    LoginOutcome, MfaMethod as CoreMfaMethod, Organization as DomainOrg,
+    Result as CoreResult, TotpCode, VaultItem,
+};
+
+use crate::adapter::{convert, Decrypted};
+use crate::api::types::SyncResponse;
+use crate::api::{
+    ApiClient, ApiError, AuthTokens, LoginOutcome as ApiLoginOutcome, MfaProvider,
+    MfaRequest, PasswordLoginRequest,
+};
+use crate::crypto::{
+    derive_master_key, master_password_hash, stretch_master_key, EncKey, EncString,
+    KdfParams, MacKey, MasterKey, OrgKey, StretchedKey,
+};
+use crate::crypto::asym::unwrap_org_key;
+use crate::store::{load_session, load_vault, save_session, save_vault, SessionData, StorePaths};
+
+pub struct BitwardenBackend {
+    client: ApiClient,
+    state: State,
+    paths: StorePaths,
+    server_url: String,
+    email: String,
+    device_identifier: String,
+}
+
+enum State {
+    LoggedOut,
+    Locked {
+        kdf: KdfParams,
+    },
+    AwaitingMfa {
+        master_password: String,
+        master_password_hash: Vec<u8>,
+        master_key: MasterKey,
+        kdf: KdfParams,
+        providers: Vec<MfaProvider>,
+        captcha_bypass: Option<String>,
+    },
+    Unlocked {
+        master_key: MasterKey,
+        user_key: StretchedKey,
+        private_key_der: Option<Vec<u8>>,
+        org_keys: HashMap<bward_core::OrgId, OrgKey>,
+        tokens: AuthTokens,
+        items: Vec<VaultItem>,
+        folders: Vec<DomainFolder>,
+        organizations: Vec<DomainOrg>,
+        kdf: KdfParams,
+    },
+}
+
+impl BitwardenBackend {
+    pub fn new(server_url: &str, email: &str, paths: StorePaths) -> CoreResult<Self> {
+        let device_identifier = uuid::Uuid::new_v4().to_string();
+        let client = ApiClient::new(server_url, device_identifier.clone())
+            .map_err(api_to_core)?;
+        Ok(Self {
+            client,
+            state: State::LoggedOut,
+            paths,
+            server_url: server_url.to_string(),
+            email: email.to_string(),
+            device_identifier,
+        })
+    }
+
+    pub fn from_cache(paths: StorePaths) -> CoreResult<Self> {
+        if !paths.session.exists() || !paths.vault.exists() {
+            return Err(CoreError::Backend("incomplete on-disk cache".into()));
+        }
+        // Placeholder client + identifier — real values filled in on unlock().
+        let device_identifier = String::new();
+        let client = ApiClient::new("https://placeholder.invalid", device_identifier.clone())
+            .map_err(api_to_core)?;
+        Ok(Self {
+            client,
+            state: State::Locked { kdf: KdfParams::Pbkdf2 { iterations: 600000 } },
+            paths,
+            server_url: String::new(),
+            email: String::new(),
+            device_identifier,
+        })
+    }
+
+    pub fn has_cached_vault(paths: &StorePaths) -> bool {
+        paths.session.exists() && paths.vault.exists()
+    }
+
+    async fn complete_unlock(
+        &mut self,
+        mk: MasterKey,
+        kdf: KdfParams,
+        tokens: AuthTokens,
+        sync: SyncResponse,
+        password_for_save: &str,
+    ) -> CoreResult<()> {
+        let stretched = stretch_master_key(&mk);
+        let user_key = decrypt_user_key(&sync.profile.key, &stretched)?;
+        let private_key_der = match &sync.profile.private_key {
+            Some(pk) => Some(decrypt_private_key(pk, &user_key)?),
+            None => None,
+        };
+        let org_keys = match &private_key_der {
+            Some(der) => unwrap_org_keys(&sync.profile.organizations, der),
+            None => HashMap::new(),
+        };
+        let Decrypted { items, folders, organizations } =
+            convert(&sync, &user_key, &org_keys);
+
+        save_vault(&self.paths.vault, password_for_save, &sync)
+            .map_err(|e| CoreError::Backend(format!("save vault: {e}")))?;
+        let session = SessionData {
+            refresh_token: tokens.refresh_token.clone(),
+            trust_device_token: tokens.trust_device_token.clone(),
+            device_identifier: self.device_identifier.clone(),
+            email: self.email.clone(),
+            server_url: self.server_url.clone(),
+            kdf: kdf.clone(),
+        };
+        save_session(&self.paths.session, password_for_save, &session)
+            .map_err(|e| CoreError::Backend(format!("save session: {e}")))?;
+
+        self.state = State::Unlocked {
+            master_key: mk,
+            user_key,
+            private_key_der,
+            org_keys,
+            tokens,
+            items,
+            folders,
+            organizations,
+            kdf,
+        };
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Backend for BitwardenBackend {
+    async fn login(&mut self, email: &str, password: &str, server: &str) -> CoreResult<LoginOutcome> {
+        self.email = email.to_string();
+        self.server_url = server.to_string();
+
+        let prelogin = self.client.prelogin(email).await.map_err(api_to_core)?;
+        let kdf = prelogin.to_kdf_params().map_err(api_to_core)?;
+        let mk = derive_master_key(password, email, &kdf)
+            .map_err(crypto_to_core)?;
+        let pw_hash = master_password_hash(&mk, password, 1).to_vec();
+
+        let req = PasswordLoginRequest {
+            email: email.to_string(),
+            master_password_hash: pw_hash.clone(),
+            kdf: kdf.clone(),
+            trust_device: false,
+        };
+        match self.client.login_password(req).await.map_err(api_to_core)? {
+            ApiLoginOutcome::Tokens(tokens) => {
+                let sync = self.client.sync(&tokens.access_token).await.map_err(api_to_core)?;
+                self.complete_unlock(mk, kdf, tokens, sync, password).await?;
+                Ok(LoginOutcome::Unlocked)
+            }
+            ApiLoginOutcome::MfaRequired { providers, captcha_required: _, captcha_bypass_token } => {
+                let methods: Vec<CoreMfaMethod> = providers.iter()
+                    .filter_map(api_mfa_to_core)
+                    .collect();
+                self.state = State::AwaitingMfa {
+                    master_password: password.to_string(),
+                    master_password_hash: pw_hash,
+                    master_key: mk,
+                    kdf,
+                    providers,
+                    captcha_bypass: captcha_bypass_token,
+                };
+                Ok(LoginOutcome::MfaRequired(methods))
+            }
+        }
+    }
+
+    async fn submit_mfa(&mut self, code: &str, method: CoreMfaMethod) -> CoreResult<()> {
+        let State::AwaitingMfa {
+            master_password, master_password_hash, master_key, kdf, ..
+        } = std::mem::replace(&mut self.state, State::LoggedOut) else {
+            return Err(CoreError::Backend("not awaiting mfa".into()));
+        };
+
+        let provider = match method {
+            CoreMfaMethod::Totp => MfaProvider::Authenticator,
+            CoreMfaMethod::Email => MfaProvider::Email,
+        };
+        let mfa_req = MfaRequest {
+            email: self.email.clone(),
+            master_password_hash,
+            kdf: kdf.clone(),
+            code: code.to_string(),
+            provider,
+            trust_device: false,
+        };
+        let tokens = self.client.submit_mfa(mfa_req).await.map_err(api_to_core)?;
+        let sync = self.client.sync(&tokens.access_token).await.map_err(api_to_core)?;
+        self.complete_unlock(master_key, kdf, tokens, sync, &master_password).await?;
+        Ok(())
+    }
+
+    async fn unlock(&mut self, password: &str) -> CoreResult<()> {
+        let session = load_session(&self.paths.session, password)
+            .map_err(|_| CoreError::BadPassword)?;
+        self.client = ApiClient::new(&session.server_url, session.device_identifier.clone())
+            .map_err(api_to_core)?;
+        self.server_url = session.server_url.clone();
+        self.email = session.email.clone();
+        self.device_identifier = session.device_identifier.clone();
+
+        let mk = derive_master_key(password, &session.email, &session.kdf)
+            .map_err(crypto_to_core)?;
+        let sync = load_vault(&self.paths.vault, password)
+            .map_err(|_| CoreError::BadPassword)?;
+
+        let stretched = stretch_master_key(&mk);
+        let user_key = decrypt_user_key(&sync.profile.key, &stretched)?;
+        let private_key_der = match &sync.profile.private_key {
+            Some(pk) => Some(decrypt_private_key(pk, &user_key)?),
+            None => None,
+        };
+        let org_keys = match &private_key_der {
+            Some(der) => unwrap_org_keys(&sync.profile.organizations, der),
+            None => HashMap::new(),
+        };
+        let Decrypted { items, folders, organizations } =
+            convert(&sync, &user_key, &org_keys);
+
+        // Try to refresh access token. If refresh fails (offline), surface
+        // Unlocked anyway with stale tokens; sync() will retry later.
+        let tokens = match self.client.refresh(&session.refresh_token).await {
+            Ok(t) => t,
+            Err(_) => AuthTokens {
+                access_token: String::new(),
+                refresh_token: session.refresh_token,
+                expires_at_unix: 0,
+                trust_device_token: session.trust_device_token,
+            },
+        };
+
+        self.state = State::Unlocked {
+            master_key: mk,
+            user_key,
+            private_key_der,
+            org_keys,
+            tokens,
+            items,
+            folders,
+            organizations,
+            kdf: session.kdf,
+        };
+        Ok(())
+    }
+
+    async fn lock(&mut self) {
+        if let State::Unlocked { kdf, .. } = std::mem::replace(&mut self.state, State::LoggedOut) {
+            self.state = State::Locked { kdf };
+        }
+    }
+
+    async fn sync(&mut self) -> CoreResult<()> {
+        let State::Unlocked {
+            tokens, user_key, org_keys, items, folders, organizations, ..
+        } = &mut self.state else {
+            return Err(CoreError::Locked);
+        };
+
+        let sync_resp = match self.client.sync(&tokens.access_token).await {
+            Ok(s) => s,
+            Err(ApiError::Unauthorized) => {
+                let new_tokens = match self.client.refresh(&tokens.refresh_token).await {
+                    Ok(t) => t,
+                    Err(_) => {
+                        let _ = std::fs::remove_file(&self.paths.session);
+                        self.state = State::LoggedOut;
+                        return Err(CoreError::LoggedOut);
+                    }
+                };
+                let resp = self.client.sync(&new_tokens.access_token).await
+                    .map_err(api_to_core)?;
+                *tokens = new_tokens;
+                resp
+            }
+            Err(e) => return Err(api_to_core(e)),
+        };
+
+        let Decrypted { items: new_items, folders: new_folders, organizations: new_orgs } =
+            convert(&sync_resp, user_key, org_keys);
+        *items = new_items;
+        *folders = new_folders;
+        *organizations = new_orgs;
+
+        // NOTE: vault.enc is NOT re-saved here. Doing so would require holding
+        // the master password in RAM throughout the session; we deliberately
+        // drop it after unlock. Background sync updates in-memory state only;
+        // the disk cache stays at "last full unlock" snapshot. Plan C/D may
+        // revisit if persistent fresh cache becomes important.
+
+        Ok(())
+    }
+
+    fn state(&self) -> BackendState {
+        match self.state {
+            State::LoggedOut => BackendState::LoggedOut,
+            State::Locked { .. } => BackendState::Locked,
+            State::AwaitingMfa { .. } => BackendState::LoggedOut,
+            State::Unlocked { .. } => BackendState::Unlocked,
+        }
+    }
+
+    fn items(&self) -> &[VaultItem] {
+        match &self.state {
+            State::Unlocked { items, .. } => items,
+            _ => &[],
+        }
+    }
+
+    fn folders(&self) -> &[DomainFolder] {
+        match &self.state {
+            State::Unlocked { folders, .. } => folders,
+            _ => &[],
+        }
+    }
+
+    fn organizations(&self) -> &[DomainOrg] {
+        match &self.state {
+            State::Unlocked { organizations, .. } => organizations,
+            _ => &[],
+        }
+    }
+
+    async fn totp_code(&self, _item_id: &ItemId) -> CoreResult<Option<TotpCode>> {
+        // Plan C does TOTP generation in the TUI. B4 returns None.
+        Ok(None)
+    }
+}
+
+fn api_mfa_to_core(p: &MfaProvider) -> Option<CoreMfaMethod> {
+    match p {
+        MfaProvider::Authenticator => Some(CoreMfaMethod::Totp),
+        MfaProvider::Email => Some(CoreMfaMethod::Email),
+        _ => None,
+    }
+}
+
+fn decrypt_user_key(enc: &str, stretched: &StretchedKey) -> CoreResult<StretchedKey> {
+    let parsed = EncString::parse(enc).map_err(crypto_to_core)?;
+    let bytes = parsed.decrypt_symmetric(stretched).map_err(crypto_to_core)?;
+    if bytes.len() != 64 {
+        return Err(CoreError::Backend(format!("user key wrong length: {}", bytes.len())));
+    }
+    let mut enc_arr = [0u8; 32];
+    let mut mac_arr = [0u8; 32];
+    enc_arr.copy_from_slice(&bytes[..32]);
+    mac_arr.copy_from_slice(&bytes[32..]);
+    Ok(StretchedKey::new(EncKey::from_bytes(enc_arr), MacKey::from_bytes(mac_arr)))
+}
+
+fn decrypt_private_key(enc: &str, user_key: &StretchedKey) -> CoreResult<Vec<u8>> {
+    let parsed = EncString::parse(enc).map_err(crypto_to_core)?;
+    parsed.decrypt_symmetric(user_key).map_err(crypto_to_core)
+}
+
+fn unwrap_org_keys(
+    orgs: &[crate::api::types::OrganizationProfile],
+    private_key_der: &[u8],
+) -> HashMap<bward_core::OrgId, OrgKey> {
+    let mut out = HashMap::new();
+    for org in orgs {
+        let Ok(parsed) = EncString::parse(&org.key) else { continue };
+        let Ok(key) = unwrap_org_key(&parsed, private_key_der) else { continue };
+        out.insert(bward_core::OrgId(org.id.clone()), key);
+    }
+    out
+}
+
+fn api_to_core(e: ApiError) -> CoreError {
+    match e {
+        ApiError::Network(err) => CoreError::Network(err.to_string()),
+        ApiError::Unauthorized => CoreError::LoggedOut,
+        ApiError::InvalidGrant(msg) => {
+            if msg.to_lowercase().contains("password") {
+                CoreError::BadPassword
+            } else {
+                CoreError::Backend(msg)
+            }
+        }
+        ApiError::Mfa(_) => CoreError::BadMfa,
+        other => CoreError::Backend(other.to_string()),
+    }
+}
+
+fn crypto_to_core(e: crate::crypto::CryptoError) -> CoreError {
+    use crate::crypto::CryptoError as CE;
+    match e {
+        CE::Mac => CoreError::BadPassword,
+        CE::Kdf(s) => CoreError::Backend(format!("kdf: {s}")),
+        other => CoreError::Backend(format!("crypto: {other}")),
+    }
+}
