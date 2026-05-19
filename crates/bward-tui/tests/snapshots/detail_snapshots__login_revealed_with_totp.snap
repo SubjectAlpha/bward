@@ -1,0 +1,16 @@
+---
+source: crates/bward-tui/tests/detail_snapshots.rs
+expression: snap
+---
+┌Detail────────────────────────────────────────────────────────────────────────┐
+│Google                                                                        │
+│                                                                              │
+│Username : me@example.com                                                     │
+│Password : hunter2                                                            │
+│URI      : accounts.google.com                                                │
+│TOTP     : 482913   ⏱ 18s                                                     │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
