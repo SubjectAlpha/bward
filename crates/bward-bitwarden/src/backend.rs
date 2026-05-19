@@ -146,6 +146,41 @@ impl BitwardenBackend {
         };
         Ok(())
     }
+
+    fn unlocked_tokens(&self) -> CoreResult<(String, String)> {
+        match &self.state {
+            State::Unlocked { tokens, .. } => {
+                Ok((tokens.access_token.clone(), tokens.refresh_token.clone()))
+            }
+            _ => Err(CoreError::Locked),
+        }
+    }
+
+    /// Refresh the access token; on failure wipe the session and go LoggedOut.
+    /// Returns the new access token on success. Also updates stored tokens.
+    async fn refresh_or_logout(&mut self, refresh_token: &str) -> CoreResult<String> {
+        match self.client.refresh(refresh_token).await {
+            Ok(new_tokens) => {
+                let access = new_tokens.access_token.clone();
+                if let State::Unlocked { tokens, .. } = &mut self.state {
+                    *tokens = new_tokens;
+                }
+                Ok(access)
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&self.paths.session);
+                self.state = State::LoggedOut;
+                Err(CoreError::LoggedOut)
+            }
+        }
+    }
+
+    /// Re-sync after a mutation; tolerate failure (the mutation already succeeded).
+    async fn resync_tolerant(&mut self) {
+        if let Err(e) = self.sync().await {
+            tracing::warn!("post-mutation sync failed: {e}");
+        }
+    }
 }
 
 #[async_trait]
@@ -367,20 +402,94 @@ impl Backend for BitwardenBackend {
         Ok(None)
     }
 
-    async fn create_item(&mut self, _draft: &bward_core::ItemDraft) -> CoreResult<()> {
-        Err(CoreError::Backend("create_item not implemented yet (D3 task 4)".into()))
+    async fn create_item(&mut self, draft: &bward_core::ItemDraft) -> CoreResult<()> {
+        let (access_token, refresh_token, req) = match &self.state {
+            State::Unlocked { tokens, user_key, org_keys, .. } => {
+                let req = crate::adapter::draft_to_request(draft, user_key, org_keys)
+                    .map_err(crypto_to_core)?;
+                (tokens.access_token.clone(), tokens.refresh_token.clone(), req)
+            }
+            _ => return Err(CoreError::Locked),
+        };
+
+        match self.client.create_cipher(&access_token, &req).await {
+            Ok(_) => {}
+            Err(ApiError::Unauthorized) => {
+                let new_access = self.refresh_or_logout(&refresh_token).await?;
+                self.client.create_cipher(&new_access, &req).await.map_err(api_to_core)?;
+            }
+            Err(e) => return Err(api_to_core(e)),
+        }
+        self.resync_tolerant().await;
+        Ok(())
     }
-    async fn update_item(&mut self, _id: &ItemId, _draft: &bward_core::ItemDraft) -> CoreResult<()> {
-        Err(CoreError::Backend("update_item not implemented yet (D3 task 4)".into()))
+
+    async fn update_item(&mut self, id: &ItemId, draft: &bward_core::ItemDraft) -> CoreResult<()> {
+        let (access_token, refresh_token, req) = match &self.state {
+            State::Unlocked { tokens, user_key, org_keys, .. } => {
+                let req = crate::adapter::draft_to_request(draft, user_key, org_keys)
+                    .map_err(crypto_to_core)?;
+                (tokens.access_token.clone(), tokens.refresh_token.clone(), req)
+            }
+            _ => return Err(CoreError::Locked),
+        };
+        let cid = id.0.clone();
+
+        match self.client.update_cipher(&access_token, &cid, &req).await {
+            Ok(_) => {}
+            Err(ApiError::Unauthorized) => {
+                let new_access = self.refresh_or_logout(&refresh_token).await?;
+                self.client.update_cipher(&new_access, &cid, &req).await.map_err(api_to_core)?;
+            }
+            Err(e) => return Err(api_to_core(e)),
+        }
+        self.resync_tolerant().await;
+        Ok(())
     }
-    async fn soft_delete_item(&mut self, _id: &ItemId) -> CoreResult<()> {
-        Err(CoreError::Backend("soft_delete_item not implemented yet (D3 task 4)".into()))
+
+    async fn soft_delete_item(&mut self, id: &ItemId) -> CoreResult<()> {
+        let (access_token, refresh_token) = self.unlocked_tokens()?;
+        let cid = id.0.clone();
+        match self.client.soft_delete_cipher(&access_token, &cid).await {
+            Ok(()) => {}
+            Err(ApiError::Unauthorized) => {
+                let new_access = self.refresh_or_logout(&refresh_token).await?;
+                self.client.soft_delete_cipher(&new_access, &cid).await.map_err(api_to_core)?;
+            }
+            Err(e) => return Err(api_to_core(e)),
+        }
+        self.resync_tolerant().await;
+        Ok(())
     }
-    async fn restore_item(&mut self, _id: &ItemId) -> CoreResult<()> {
-        Err(CoreError::Backend("restore_item not implemented yet (D3 task 4)".into()))
+
+    async fn restore_item(&mut self, id: &ItemId) -> CoreResult<()> {
+        let (access_token, refresh_token) = self.unlocked_tokens()?;
+        let cid = id.0.clone();
+        match self.client.restore_cipher(&access_token, &cid).await {
+            Ok(()) => {}
+            Err(ApiError::Unauthorized) => {
+                let new_access = self.refresh_or_logout(&refresh_token).await?;
+                self.client.restore_cipher(&new_access, &cid).await.map_err(api_to_core)?;
+            }
+            Err(e) => return Err(api_to_core(e)),
+        }
+        self.resync_tolerant().await;
+        Ok(())
     }
-    async fn delete_item(&mut self, _id: &ItemId) -> CoreResult<()> {
-        Err(CoreError::Backend("delete_item not implemented yet (D3 task 4)".into()))
+
+    async fn delete_item(&mut self, id: &ItemId) -> CoreResult<()> {
+        let (access_token, refresh_token) = self.unlocked_tokens()?;
+        let cid = id.0.clone();
+        match self.client.delete_cipher(&access_token, &cid).await {
+            Ok(()) => {}
+            Err(ApiError::Unauthorized) => {
+                let new_access = self.refresh_or_logout(&refresh_token).await?;
+                self.client.delete_cipher(&new_access, &cid).await.map_err(api_to_core)?;
+            }
+            Err(e) => return Err(api_to_core(e)),
+        }
+        self.resync_tolerant().await;
+        Ok(())
     }
 }
 

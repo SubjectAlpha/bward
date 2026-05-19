@@ -98,3 +98,19 @@ async fn has_cached_vault_returns_false_for_empty_dir() {
     let paths = paths_in(&tmp);
     assert!(!BitwardenBackend::has_cached_vault(&paths));
 }
+
+#[tokio::test]
+async fn create_item_errors_when_locked() {
+    let tmp = TempDir::new().unwrap();
+    let mut backend = BitwardenBackend::new(
+        "https://placeholder.invalid", "me@example.com", paths_in(&tmp), "uuid".into(),
+    ).unwrap();
+    let draft = bward_core::ItemDraft {
+        name: "x".into(),
+        kind: bward_core::ItemKind::Login,
+        folder: None, org: None, notes: None, favorite: false,
+        data: bward_core::ItemDraftData::Login(bward_core::LoginDraft::default()),
+    };
+    let err = backend.create_item(&draft).await.unwrap_err();
+    assert!(matches!(err, bward_core::Error::Locked));
+}
