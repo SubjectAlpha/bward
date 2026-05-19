@@ -7,6 +7,7 @@ pub mod token;
 pub mod types;
 
 pub use error::{ApiError, MfaContext};
+pub use prelogin::PreloginResponse;
 
 use std::time::Duration;
 
