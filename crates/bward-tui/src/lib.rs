@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod screens;
+pub mod totp;
 pub mod widgets;
 
 use std::io;
