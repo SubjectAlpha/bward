@@ -51,13 +51,20 @@ pub fn aes_cbc_hmac_decrypt(
         .map_err(|_| CryptoError::Decrypt)
 }
 
+/// Output of `aes_cbc_hmac_encrypt`: ciphertext, MAC tag, and the random IV used.
+#[derive(Debug, Clone)]
+pub struct EncryptedBlob {
+    pub ciphertext: Vec<u8>,
+    pub mac: Vec<u8>,
+    pub iv: [u8; 16],
+}
+
 /// Encrypt-then-MAC: AES-256-CBC with fresh random IV, HMAC over `iv || ct`.
-/// Returns `(ciphertext, mac_tag, iv)`.
 pub fn aes_cbc_hmac_encrypt(
     enc_key: &EncKey,
     mac_key: &MacKey,
     plaintext: &[u8],
-) -> Result<(Vec<u8>, Vec<u8>, [u8; 16]), CryptoError> {
+) -> Result<EncryptedBlob, CryptoError> {
     let mut iv = [0u8; 16];
     rand::rngs::OsRng.fill_bytes(&mut iv);
 
@@ -65,13 +72,13 @@ pub fn aes_cbc_hmac_encrypt(
         .map_err(|e| CryptoError::Kdf(format!("aes init: {e}")))?;
     let ct = cipher.encrypt_padded_vec::<Pkcs7>(plaintext);
 
-    let mut hmac = HmacSha256::new_from_slice(mac_key.as_bytes())
+    let mut hmac = <HmacSha256 as hmac::KeyInit>::new_from_slice(mac_key.as_bytes())
         .map_err(|e| CryptoError::Kdf(format!("hmac key: {e}")))?;
     hmac.update(&iv);
     hmac.update(&ct);
     let tag = hmac.finalize().into_bytes().to_vec();
 
-    Ok((ct, tag, iv))
+    Ok(EncryptedBlob { ciphertext: ct, mac: tag, iv })
 }
 
 #[cfg(test)]
@@ -137,8 +144,8 @@ mod tests {
     }
 
     #[test]
-    fn aes_256_cbc_first_block_matches_nist_sp_800_38a_f2_1() {
-        // NIST SP 800-38A appendix F.2.5 (CBC-AES256.Encrypt) — block 1 only.
+    fn aes_256_cbc_first_block_matches_nist_sp_800_38a_f2_6_decrypt() {
+        // NIST SP 800-38A appendix F.2.6 (CBC-AES256.Decrypt) — block 1 only.
         // Key: 603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4
         // IV:  000102030405060708090a0b0c0d0e0f
         // Plaintext block: 6bc1bee22e409f96e93d7e117393172a
@@ -183,8 +190,8 @@ mod tests {
         let enc = EncKey::from_bytes([0x11u8; 32]);
         let mac = MacKey::from_bytes([0x22u8; 32]);
         let plaintext = b"hello bward \xe2\x80\x94 round trip test";
-        let (ct, tag, iv) = aes_cbc_hmac_encrypt(&enc, &mac, plaintext).unwrap();
-        let recovered = aes_cbc_hmac_decrypt(&enc, &mac, &iv, &ct, &tag).unwrap();
+        let blob = aes_cbc_hmac_encrypt(&enc, &mac, plaintext).unwrap();
+        let recovered = aes_cbc_hmac_decrypt(&enc, &mac, &blob.iv, &blob.ciphertext, &blob.mac).unwrap();
         assert_eq!(recovered, plaintext);
     }
 
@@ -193,9 +200,9 @@ mod tests {
         let enc = EncKey::from_bytes([0u8; 32]);
         let mac = MacKey::from_bytes([0u8; 32]);
         let pt = b"same plaintext";
-        let (_, _, iv1) = aes_cbc_hmac_encrypt(&enc, &mac, pt).unwrap();
-        let (_, _, iv2) = aes_cbc_hmac_encrypt(&enc, &mac, pt).unwrap();
-        assert_ne!(iv1, iv2);
+        let blob1 = aes_cbc_hmac_encrypt(&enc, &mac, pt).unwrap();
+        let blob2 = aes_cbc_hmac_encrypt(&enc, &mac, pt).unwrap();
+        assert_ne!(blob1.iv, blob2.iv);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use base64::Engine;
 
 use crate::crypto::error::CryptoError;
 use crate::crypto::keys::{OrgKey, StretchedKey};
-use crate::crypto::sym::{aes_cbc_hmac_decrypt, aes_cbc_hmac_encrypt};
+use crate::crypto::sym::aes_cbc_hmac_decrypt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncStringKind {
@@ -157,12 +157,12 @@ pub fn encrypt_symmetric(
     key: &StretchedKey,
     plaintext: &[u8],
 ) -> Result<EncString, CryptoError> {
-    let (ct, mac, iv) = aes_cbc_hmac_encrypt(&key.enc, &key.mac, plaintext)?;
+    let blob = crate::crypto::sym::aes_cbc_hmac_encrypt(&key.enc, &key.mac, plaintext)?;
     Ok(EncString {
         kind: EncStringKind::AesCbc256HmacSha256B64,
-        data: ct,
-        iv: Some(iv.to_vec()),
-        mac: Some(mac),
+        data: blob.ciphertext,
+        iv: Some(blob.iv.to_vec()),
+        mac: Some(blob.mac),
     })
 }
 
@@ -172,12 +172,12 @@ pub fn encrypt_with_org(
     key: &OrgKey,
     plaintext: &[u8],
 ) -> Result<EncString, CryptoError> {
-    let (ct, mac, iv) = aes_cbc_hmac_encrypt(&key.enc, &key.mac, plaintext)?;
+    let blob = crate::crypto::sym::aes_cbc_hmac_encrypt(&key.enc, &key.mac, plaintext)?;
     Ok(EncString {
         kind: EncStringKind::AesCbc256HmacSha256B64,
-        data: ct,
-        iv: Some(iv.to_vec()),
-        mac: Some(mac),
+        data: blob.ciphertext,
+        iv: Some(blob.iv.to_vec()),
+        mac: Some(blob.mac),
     })
 }
 
