@@ -1,5 +1,6 @@
 //! Bitwarden HTTP API client.
 
+pub mod ciphers;
 pub mod error;
 pub mod prelogin;
 pub mod sync;
