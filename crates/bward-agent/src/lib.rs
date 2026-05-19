@@ -60,6 +60,9 @@ pub async fn run_agent(
     // Skip the immediate tick that interval emits on first .tick().
     idle_tick.tick().await;
 
+    let mut sync_tick = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
+    sync_tick.tick().await; // skip the immediate first tick
+
     loop {
         let stop_signal = stop.clone();
         tokio::select! {
@@ -75,6 +78,20 @@ pub async fn run_agent(
                     info!("auto-lock fired (idle {}s)", now - activity.last());
                     let mut g = shared.lock().await;
                     g.lock().await;
+                }
+            }
+            _ = sync_tick.tick() => {
+                let mut g = shared.lock().await;
+                if g.state() == bward_core::BackendState::Unlocked {
+                    match g.sync().await {
+                        Ok(()) => {}
+                        Err(bward_core::Error::Network(_)) => {
+                            tracing::debug!("background sync: offline, skipping");
+                        }
+                        Err(e) => {
+                            tracing::warn!("background sync failed: {e}");
+                        }
+                    }
                 }
             }
             accept = listener.accept() => {
