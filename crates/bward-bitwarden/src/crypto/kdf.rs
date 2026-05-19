@@ -14,7 +14,7 @@ use crate::crypto::keys::{EncKey, MacKey, MasterKey, StretchedKey};
 
 type HmacSha256 = Hmac<Sha256>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum KdfParams {
     Pbkdf2 { iterations: u32 },
     Argon2id { iterations: u32, memory_kib: u32, parallelism: u32 },
