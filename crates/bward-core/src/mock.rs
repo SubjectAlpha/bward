@@ -13,6 +13,7 @@ pub struct MockBackend {
     folders: Vec<Folder>,
     orgs: Vec<Organization>,
     pending_mfa: bool,
+    trashed: Vec<VaultItem>,
 }
 
 impl Default for MockBackend {
@@ -27,6 +28,7 @@ impl MockBackend {
             folders: Vec::new(),
             orgs: Vec::new(),
             pending_mfa: false,
+            trashed: Vec::new(),
         }
     }
 
@@ -100,7 +102,57 @@ impl MockBackend {
             folders: vec![personal, work, shared],
             orgs: vec![acme_org],
             pending_mfa: false,
+            trashed: Vec::new(),
         }
+    }
+}
+
+fn draft_to_vault_item(id: ItemId, draft: &ItemDraft) -> VaultItem {
+    let (username, uri_host, has_totp, data) = match &draft.data {
+        ItemDraftData::Login(l) => (
+            l.username.clone(),
+            l.uris.first().cloned(),
+            l.totp.is_some(),
+            VaultItemData::Login(LoginItem {
+                username: l.username.clone(),
+                password: l.password.clone(),
+                totp_secret: l.totp.clone(),
+                uris: l.uris.clone(),
+            }),
+        ),
+        ItemDraftData::Note => (None, None, false, VaultItemData::Note(NoteItem {
+            body: draft.notes.clone().unwrap_or_default(),
+        })),
+        ItemDraftData::Card(c) => (None, None, false, VaultItemData::Card(CardItem {
+            cardholder: c.cardholder.clone(),
+            number: c.number.clone(),
+            brand: c.brand.clone(),
+            exp_month: c.exp_month.clone(),
+            exp_year: c.exp_year.clone(),
+            cvv: c.cvv.clone(),
+        })),
+        ItemDraftData::Identity(i) => (None, None, false, VaultItemData::Identity(IdentityItem {
+            title: i.title.clone(),
+            first_name: i.first_name.clone(),
+            last_name: i.last_name.clone(),
+            email: i.email.clone(),
+            phone: i.phone.clone(),
+            address: i.address.clone(),
+        })),
+    };
+    VaultItem {
+        summary: VaultItemSummary {
+            id,
+            name: draft.name.clone(),
+            username,
+            uri_host,
+            kind: draft.kind,
+            folder: draft.folder.clone(),
+            org: draft.org.clone(),
+            has_totp,
+        },
+        data,
+        notes: draft.notes.clone(),
     }
 }
 
@@ -146,6 +198,50 @@ impl Backend for MockBackend {
         if !item.summary.has_totp { return Ok(None); }
         Ok(Some(TotpCode { code: "482913".into(), expires_at_unix: 9_999_999_999, period_seconds: 30 }))
     }
+
+    async fn create_item(&mut self, draft: &ItemDraft) -> Result<()> {
+        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
+        let id = ItemId::new(format!("mock-{}", self.items.len() + self.trashed.len() + 1));
+        self.items.push(draft_to_vault_item(id, draft));
+        Ok(())
+    }
+
+    async fn update_item(&mut self, id: &ItemId, draft: &ItemDraft) -> Result<()> {
+        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
+        let item = self.items.iter_mut().find(|i| &i.summary.id == id)
+            .ok_or_else(|| Error::ItemNotFound(id.0.clone()))?;
+        *item = draft_to_vault_item(id.clone(), draft);
+        Ok(())
+    }
+
+    async fn soft_delete_item(&mut self, id: &ItemId) -> Result<()> {
+        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
+        let pos = self.items.iter().position(|i| &i.summary.id == id)
+            .ok_or_else(|| Error::ItemNotFound(id.0.clone()))?;
+        let item = self.items.remove(pos);
+        self.trashed.push(item);
+        Ok(())
+    }
+
+    async fn restore_item(&mut self, id: &ItemId) -> Result<()> {
+        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
+        let pos = self.trashed.iter().position(|i| &i.summary.id == id)
+            .ok_or_else(|| Error::ItemNotFound(id.0.clone()))?;
+        let item = self.trashed.remove(pos);
+        self.items.push(item);
+        Ok(())
+    }
+
+    async fn delete_item(&mut self, id: &ItemId) -> Result<()> {
+        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
+        let before = self.items.len() + self.trashed.len();
+        self.items.retain(|i| &i.summary.id != id);
+        self.trashed.retain(|i| &i.summary.id != id);
+        if self.items.len() + self.trashed.len() == before {
+            return Err(Error::ItemNotFound(id.0.clone()));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -185,5 +281,62 @@ mod tests {
         assert!(code.is_some());
         let code = m.totp_code(&ItemId::new("i-github")).await.unwrap();
         assert!(code.is_none());
+    }
+
+    fn login_draft(name: &str) -> ItemDraft {
+        ItemDraft {
+            name: name.into(),
+            kind: ItemKind::Login,
+            folder: None, org: None,
+            notes: None, favorite: false,
+            data: ItemDraftData::Login(LoginDraft {
+                username: Some("u".into()),
+                password: Some("p".into()),
+                totp: None, uris: vec![],
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn create_item_appends() {
+        let mut m = MockBackend::unlocked_with_fixtures();
+        let before = m.items().len();
+        m.create_item(&login_draft("New")).await.unwrap();
+        assert_eq!(m.items().len(), before + 1);
+        assert!(m.items().iter().any(|i| i.summary.name == "New"));
+    }
+
+    #[tokio::test]
+    async fn soft_delete_then_restore() {
+        let mut m = MockBackend::unlocked_with_fixtures();
+        let id = m.items()[0].summary.id.clone();
+        m.soft_delete_item(&id).await.unwrap();
+        assert!(!m.items().iter().any(|i| i.summary.id == id));
+        m.restore_item(&id).await.unwrap();
+        assert!(m.items().iter().any(|i| i.summary.id == id));
+    }
+
+    #[tokio::test]
+    async fn delete_item_removes_permanently() {
+        let mut m = MockBackend::unlocked_with_fixtures();
+        let id = m.items()[0].summary.id.clone();
+        m.delete_item(&id).await.unwrap();
+        assert!(!m.items().iter().any(|i| i.summary.id == id));
+        assert!(m.restore_item(&id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn mutations_error_when_locked() {
+        let mut m = MockBackend::new();
+        assert!(m.create_item(&login_draft("x")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn update_item_replaces_contents() {
+        let mut m = MockBackend::unlocked_with_fixtures();
+        let id = m.items()[0].summary.id.clone();
+        m.update_item(&id, &login_draft("Renamed")).await.unwrap();
+        let item = m.items().iter().find(|i| i.summary.id == id).unwrap();
+        assert_eq!(item.summary.name, "Renamed");
     }
 }

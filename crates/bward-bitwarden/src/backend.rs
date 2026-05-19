@@ -366,6 +366,22 @@ impl Backend for BitwardenBackend {
         // Plan C does TOTP generation in the TUI. B4 returns None.
         Ok(None)
     }
+
+    async fn create_item(&mut self, _draft: &bward_core::ItemDraft) -> CoreResult<()> {
+        Err(CoreError::Backend("create_item not implemented yet (D3 task 4)".into()))
+    }
+    async fn update_item(&mut self, _id: &ItemId, _draft: &bward_core::ItemDraft) -> CoreResult<()> {
+        Err(CoreError::Backend("update_item not implemented yet (D3 task 4)".into()))
+    }
+    async fn soft_delete_item(&mut self, _id: &ItemId) -> CoreResult<()> {
+        Err(CoreError::Backend("soft_delete_item not implemented yet (D3 task 4)".into()))
+    }
+    async fn restore_item(&mut self, _id: &ItemId) -> CoreResult<()> {
+        Err(CoreError::Backend("restore_item not implemented yet (D3 task 4)".into()))
+    }
+    async fn delete_item(&mut self, _id: &ItemId) -> CoreResult<()> {
+        Err(CoreError::Backend("delete_item not implemented yet (D3 task 4)".into()))
+    }
 }
 
 fn api_mfa_to_core(p: &MfaProvider) -> Option<CoreMfaMethod> {

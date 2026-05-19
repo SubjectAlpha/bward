@@ -19,6 +19,12 @@ pub trait Backend: Send {
     fn organizations(&self) -> &[Organization];
 
     async fn totp_code(&self, item_id: &ItemId) -> Result<Option<TotpCode>>;
+
+    async fn create_item(&mut self, draft: &crate::types::ItemDraft) -> Result<()>;
+    async fn update_item(&mut self, id: &ItemId, draft: &crate::types::ItemDraft) -> Result<()>;
+    async fn soft_delete_item(&mut self, id: &ItemId) -> Result<()>;
+    async fn restore_item(&mut self, id: &ItemId) -> Result<()>;
+    async fn delete_item(&mut self, id: &ItemId) -> Result<()>;
 }
 
 #[cfg(test)]
