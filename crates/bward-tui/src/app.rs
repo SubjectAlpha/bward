@@ -1,7 +1,12 @@
-//! TUI state: Screen enum (one variant per screen) and MainState
-//! (the only screen that needs its own struct outside of `screens/`).
+//! TUI state: Screen enum + MainState.
 
-use crate::screens::{login, mfa, setup, unlock};
+use std::time::Instant;
+
+use bward_core::VaultItemSummary;
+use crossterm::event::{KeyCode, KeyEvent};
+
+use crate::screens::{agent_died, login, mfa, setup, unlock};
+use crate::widgets::{DetailState, ItemFilter, Toast, TreeWidget};
 
 #[derive(Debug)]
 pub enum Screen {
@@ -10,69 +15,168 @@ pub enum Screen {
     Mfa(mfa::MfaState),
     Unlock(unlock::UnlockState),
     Main(MainState),
+    AgentDied(agent_died::AgentDiedState),
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane { Tree, List, Search }
+
+#[derive(Debug)]
 pub struct MainState {
-    pub items: Vec<bward_core::VaultItemSummary>,
-    pub selected: usize,
+    pub all_items: Vec<VaultItemSummary>,
+    pub tree: TreeWidget,
+    pub list_selected: usize,
+    pub search: String,
+    pub search_cursor: usize,
+    pub focus: Pane,
+    pub detail: DetailState,
     pub status: Option<String>,
+    pub toast: Option<Toast>,
+    pub last_tick: Option<Instant>,
 }
 
 impl MainState {
-    pub fn new(items: Vec<bward_core::VaultItemSummary>) -> Self {
-        Self { items, selected: 0, status: None }
+    pub fn new(items: Vec<VaultItemSummary>, tree: TreeWidget) -> Self {
+        Self {
+            all_items: items,
+            tree,
+            list_selected: 0,
+            search: String::new(),
+            search_cursor: 0,
+            focus: Pane::List,
+            detail: DetailState::default(),
+            status: None,
+            toast: None,
+            last_tick: None,
+        }
     }
 
-    pub fn selected_id(&self) -> Option<&bward_core::ItemId> {
-        self.items.get(self.selected).map(|s| &s.id)
+    /// Items matching the current tree filter and search query (alphabetical).
+    pub fn filtered(&self) -> Vec<&VaultItemSummary> {
+        let filter = self.tree.item_filter();
+        let mut matches: Vec<&VaultItemSummary> = self.all_items.iter()
+            .filter(|i| pass_tree_filter(i, &filter))
+            .filter(|i| pass_search(i, &self.search))
+            .collect();
+        matches.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        matches
+    }
+
+    pub fn selected_item(&self) -> Option<&VaultItemSummary> {
+        self.filtered().get(self.list_selected).copied()
     }
 
     pub fn move_up(&mut self) {
-        if self.selected > 0 { self.selected -= 1; }
+        if self.list_selected > 0 { self.list_selected -= 1; }
     }
 
     pub fn move_down(&mut self) {
-        if self.selected + 1 < self.items.len() { self.selected += 1; }
+        let n = self.filtered().len();
+        if self.list_selected + 1 < n { self.list_selected += 1; }
+    }
+
+    pub fn clear_expired_toast(&mut self) {
+        if let Some(t) = &self.toast {
+            if t.is_expired() { self.toast = None; }
+        }
+    }
+
+    pub fn cycle_focus(&mut self) {
+        self.focus = match self.focus {
+            Pane::Tree => Pane::List,
+            Pane::List => Pane::Search,
+            Pane::Search => Pane::Tree,
+        };
+    }
+}
+
+fn pass_tree_filter(item: &VaultItemSummary, filter: &ItemFilter) -> bool {
+    match filter {
+        ItemFilter::All => true,
+        ItemFilter::Vault => item.org.is_none(),
+        ItemFilter::Org(id) => item.org.as_ref() == Some(id),
+        ItemFilter::Folder(id) => item.folder.as_ref() == Some(id),
+    }
+}
+
+fn pass_search(item: &VaultItemSummary, query: &str) -> bool {
+    if query.is_empty() { return true; }
+    let q = query.to_lowercase();
+    item.name.to_lowercase().contains(&q)
+        || item.username.as_deref().map(|s| s.to_lowercase().contains(&q)).unwrap_or(false)
+        || item.uri_host.as_deref().map(|s| s.to_lowercase().contains(&q)).unwrap_or(false)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SearchAction { None, Filter, Done }
+
+pub fn handle_search_key(state: &mut MainState, key: KeyEvent) -> SearchAction {
+    match key.code {
+        KeyCode::Esc => { state.search.clear(); state.search_cursor = 0; state.focus = Pane::List; SearchAction::Done }
+        KeyCode::Enter => { state.focus = Pane::List; SearchAction::Done }
+        KeyCode::Char(c) => {
+            state.search.insert(state.search_cursor, c);
+            state.search_cursor += c.len_utf8();
+            state.list_selected = 0;
+            SearchAction::Filter
+        }
+        KeyCode::Backspace => {
+            if state.search_cursor > 0 {
+                let prev = state.search[..state.search_cursor].chars().last()
+                    .map(|c| c.len_utf8()).unwrap_or(0);
+                state.search_cursor -= prev;
+                state.search.replace_range(state.search_cursor..state.search_cursor + prev, "");
+                state.list_selected = 0;
+            }
+            SearchAction::Filter
+        }
+        _ => SearchAction::None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bward_core::{ItemId, ItemKind, VaultItemSummary};
+    use bward_core::{ItemId, ItemKind};
 
-    fn fake(id: &str) -> VaultItemSummary {
+    fn fake(id: &str, name: &str, org: Option<&str>) -> VaultItemSummary {
         VaultItemSummary {
             id: ItemId::new(id),
-            name: id.into(),
+            name: name.into(),
             username: None, uri_host: None,
             kind: ItemKind::Login,
-            folder: None, org: None,
+            folder: None,
+            org: org.map(|o| bward_core::OrgId(o.into())),
             has_totp: false,
         }
     }
 
     #[test]
-    fn main_state_move_down_then_up_returns_to_zero() {
-        let mut s = MainState::new(vec![fake("a"), fake("b")]);
-        s.move_down();
-        assert_eq!(s.selected, 1);
-        s.move_up();
-        assert_eq!(s.selected, 0);
+    fn search_filters_by_name_substring_case_insensitive() {
+        let items = vec![fake("1", "Google", None), fake("2", "github", None), fake("3", "Other", None)];
+        let mut s = MainState::new(items, TreeWidget::from_data(&[], &[]));
+        s.search = "git".into();
+        let r = s.filtered();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].name, "github");
     }
 
     #[test]
-    fn main_state_move_up_at_zero_is_noop() {
-        let mut s = MainState::new(vec![fake("a")]);
-        s.move_up();
-        assert_eq!(s.selected, 0);
+    fn alphabetical_sort_by_name() {
+        let items = vec![fake("1", "Zoo", None), fake("2", "Apple", None), fake("3", "mango", None)];
+        let s = MainState::new(items, TreeWidget::from_data(&[], &[]));
+        let r = s.filtered();
+        assert_eq!(r[0].name, "Apple");
+        assert_eq!(r[1].name, "mango");
+        assert_eq!(r[2].name, "Zoo");
     }
 
     #[test]
-    fn main_state_move_down_past_end_is_noop() {
-        let mut s = MainState::new(vec![fake("a")]);
+    fn move_down_clamped() {
+        let items = vec![fake("1", "a", None), fake("2", "b", None)];
+        let mut s = MainState::new(items, TreeWidget::from_data(&[], &[]));
         s.move_down();
-        assert_eq!(s.selected, 0);
+        s.move_down();
+        assert_eq!(s.list_selected, 1);
     }
 }

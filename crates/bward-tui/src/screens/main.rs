@@ -1,38 +1,76 @@
-//! Main screen: the read-only list of vault items.
+//! Main screen — three-pane layout: tree | (list + detail).
 
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 
-use crate::app::MainState;
+use crate::app::{MainState, Pane};
+use crate::widgets::{detail, toast};
 
 pub fn render(f: &mut Frame<'_>, state: &MainState) {
-    let chunks = Layout::default()
+    let area = f.area();
+    let outer = Block::default().borders(Borders::ALL).title("bward");
+    let inner = outer.inner(area);
+    f.render_widget(outer, area);
+
+    let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)])
-        .split(f.area());
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
 
-    let items: Vec<ListItem> = state.items.iter()
-        .map(|s| {
-            let user = s.username.as_deref().unwrap_or("");
-            ListItem::new(format!("{:<32} {}", s.name, user))
-        })
-        .collect();
-
-    let list = List::new(items)
-        .block(Block::default().borders(Borders::ALL).title("bward"))
-        .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
-
-    let mut state_widget = ListState::default();
-    state_widget.select(Some(state.selected));
-    f.render_stateful_widget(list, chunks[0], &mut state_widget);
-
-    let status = state.status.clone().unwrap_or_default();
-    f.render_widget(Paragraph::new(status), chunks[1]);
-
+    // Search row.
+    let prompt = if state.focus == Pane::Search { "/: " } else { " /  " };
+    let cursor = if state.focus == Pane::Search { "_" } else { "" };
     f.render_widget(
-        Paragraph::new("j/k move  u copy-user  p copy-pass  q quit"),
-        chunks[2],
+        Paragraph::new(format!("{prompt}{}{cursor}    [{} matches]",
+            state.search, state.filtered().len())),
+        rows[0],
     );
+
+    // Body: tree | (list / detail stacked).
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length(24),
+            Constraint::Min(1),
+        ])
+        .split(rows[1]);
+
+    state.tree.render(f, cols[0], state.focus == Pane::Tree);
+
+    let right = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
+        .split(cols[1]);
+
+    let filtered = state.filtered();
+    let items: Vec<ListItem> = filtered.iter().map(|s| {
+        let user = s.username.as_deref().unwrap_or("");
+        ListItem::new(format!("{:<32} {:<24} {}", s.name, user, s.uri_host.as_deref().unwrap_or("")))
+    }).collect();
+    let list_title = if state.focus == Pane::List { "Items*" } else { "Items" };
+    let list = List::new(items)
+        .block(Block::default().borders(Borders::ALL).title(list_title))
+        .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    let mut list_state = ListState::default();
+    list_state.select(Some(state.list_selected));
+    f.render_stateful_widget(list, right[0], &mut list_state);
+
+    let selected = state.selected_item();
+    detail::render(f, right[1], selected, &state.detail);
+
+    toast::render(f, rows[2], state.toast.as_ref());
+
+    let hint = match state.focus {
+        Pane::Tree => "j/k:nav  Space:expand  Tab:next  q:quit",
+        Pane::List => "j/k:nav  /:search  u:user  p:pass  t:totp  Space:reveal  q:quit",
+        Pane::Search => "Esc:clear  Enter:done  type to filter",
+    };
+    f.render_widget(Paragraph::new(hint), rows[3]);
 }

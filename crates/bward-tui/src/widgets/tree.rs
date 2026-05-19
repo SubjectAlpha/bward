@@ -35,6 +35,7 @@ pub enum ItemFilter {
     Folder(FolderId),
 }
 
+#[derive(Debug)]
 pub struct TreeWidget {
     nodes: Vec<TreeNode>,
     expanded: HashSet<String>,

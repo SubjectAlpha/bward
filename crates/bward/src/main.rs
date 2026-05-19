@@ -87,12 +87,9 @@ async fn run_agent_cmd(socket: PathBuf, mock: bool) -> Result<()> {
 
 async fn run_tui_cmd(socket: PathBuf, mock: bool) -> Result<()> {
     ensure_agent(&socket, mock).await?;
-    let stream = UnixStream::connect(&socket)
-        .await
-        .with_context(|| format!("connecting to agent at {}", socket.display()))?;
     let clipboard = bward_clipboard::select()
-        .with_context(|| "no clipboard backend available (set DISPLAY or install xclip)")?;
-    bward_tui::run_tui(stream, clipboard).await
+        .with_context(|| "no clipboard backend available")?;
+    bward_tui::run_tui(socket, mock, clipboard).await
 }
 
 /// If the agent socket isn't accepting connections, spawn `bward agent` in its
