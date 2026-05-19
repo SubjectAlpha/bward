@@ -41,6 +41,7 @@ pub struct DetailState {
 pub struct TotpDisplay {
     pub code: String,
     pub seconds_remaining: u32,
+    pub fetched_at_window: u64,  // unix_seconds / 30, used to detect window rollover
 }
 
 pub fn render(f: &mut Frame<'_>, area: Rect, item: Option<&VaultItemSummary>, state: &DetailState) {

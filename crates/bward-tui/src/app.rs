@@ -118,6 +118,7 @@ pub fn handle_search_key(state: &mut MainState, key: KeyEvent) -> SearchAction {
             state.search.insert(state.search_cursor, c);
             state.search_cursor += c.len_utf8();
             state.list_selected = 0;
+            state.detail = DetailState::default();
             SearchAction::Filter
         }
         KeyCode::Backspace => {
@@ -127,6 +128,7 @@ pub fn handle_search_key(state: &mut MainState, key: KeyEvent) -> SearchAction {
                 state.search_cursor -= prev;
                 state.search.replace_range(state.search_cursor..state.search_cursor + prev, "");
                 state.list_selected = 0;
+                state.detail = DetailState::default();
             }
             SearchAction::Filter
         }

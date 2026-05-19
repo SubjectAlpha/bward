@@ -57,5 +57,4 @@ url      = "2.5"
 uuid     = { version = "1", features = ["v4"] }
 wiremock = "0.6"
 aes-gcm  = "0.10"
-nucleo   = "0.5"
 insta    = "1"

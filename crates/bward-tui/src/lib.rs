@@ -119,14 +119,36 @@ where B: ratatui::backend::Backend,
             _ = tick.tick() => {
                 if let Screen::Main(m) = &mut screen {
                     m.clear_expired_toast();
-                    if let Some(secret) = m.detail.cached_secrets.get(&FieldKey::TotpSecret).cloned() {
-                        let now = unix_now();
-                        if let Ok(code) = crate::totp::generate(&secret, now) {
-                            m.detail.totp_display = Some(TotpDisplay {
-                                code,
-                                seconds_remaining: crate::totp::seconds_remaining(now),
-                            });
+                    let now = unix_now();
+                    let current_window = now / 30;
+                    let needs_fetch = m.selected_item()
+                        .map(|i| i.has_totp)
+                        .unwrap_or(false)
+                        && match &m.detail.totp_display {
+                            None => true,
+                            Some(t) => t.fetched_at_window != current_window,
+                        };
+                    if needs_fetch {
+                        if let Some(item) = m.selected_item() {
+                            let id = item.id.clone();
+                            write_message(stream, &Request::GetTotp { item_id: id }).await?;
+                            match read_message::<_, Response>(stream).await? {
+                                Response::Totp { code, .. } => {
+                                    m.detail.totp_display = Some(TotpDisplay {
+                                        code,
+                                        seconds_remaining: crate::totp::seconds_remaining(now),
+                                        fetched_at_window: current_window,
+                                    });
+                                }
+                                Response::Error(e) => {
+                                    m.toast = Some(Toast::warn(format!("totp: {e}")));
+                                }
+                                _ => {}
+                            }
                         }
+                    } else if let Some(t) = &mut m.detail.totp_display {
+                        // Just update the countdown.
+                        t.seconds_remaining = crate::totp::seconds_remaining(now);
                     }
                 }
             }
@@ -300,7 +322,10 @@ async fn handle_main(
 
     if state.focus == Pane::Tree {
         match state.tree.handle_key(key) {
-            TreeAction::SelectionChanged => state.list_selected = 0,
+            TreeAction::SelectionChanged => {
+                state.list_selected = 0;
+                state.detail = DetailState::default();
+            }
             TreeAction::None => {}
         }
         return Ok(Transition::Stay);
@@ -384,6 +409,46 @@ async fn handle_main(
                 *state = fresh;
             }
             state.toast = Some(Toast::info("resynced"));
+            Ok(Transition::Stay)
+        }
+        Char('o') | Enter => {
+            if let Some(item) = state.selected_item() {
+                let id = item.id.clone();
+                let host_present = item.uri_host.is_some();
+                if !host_present {
+                    state.toast = Some(Toast::warn("no URI on this item"));
+                    return Ok(Transition::Stay);
+                }
+                // Only the host portion is in VaultItemSummary; open best-effort https URL.
+                // A Field::Uri IPC variant would be needed for the full URI (Plan D concern).
+                let url = format!("https://{}", item.uri_host.as_deref().unwrap_or(""));
+                match std::env::var_os("BROWSER") {
+                    Some(browser) => {
+                        let result = std::process::Command::new(&browser)
+                            .arg(&url)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .spawn();
+                        match result {
+                            Ok(_) => state.toast = Some(Toast::info(format!("opened {url}"))),
+                            Err(e) => state.toast = Some(Toast::error(format!("browser: {e}"))),
+                        }
+                    }
+                    None => state.toast = Some(Toast::warn("set $BROWSER to use open")),
+                }
+                let _ = id;
+            }
+            Ok(Transition::Stay)
+        }
+        Char('y') => {
+            if let Some(item) = state.selected_item() {
+                if !matches!(item.kind, bward_core::ItemKind::Note) {
+                    state.toast = Some(Toast::warn("'y' only works on notes"));
+                    return Ok(Transition::Stay);
+                }
+                copy_field(state, stream, clipboard, FieldKey::Notes, Field::NoteBody, "note").await?;
+            }
             Ok(Transition::Stay)
         }
         _ => Ok(Transition::Stay),

@@ -66,6 +66,7 @@ fn login_revealed_with_totp() {
     state.totp_display = Some(TotpDisplay {
         code: "482913".into(),
         seconds_remaining: 18,
+        fetched_at_window: 0,
     });
     let snap = render(Some(&login_item()), &state).join("\n");
     insta::assert_snapshot!(snap);

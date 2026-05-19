@@ -1,10 +1,7 @@
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use tokio::net::UnixStream;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
@@ -86,43 +83,8 @@ async fn run_agent_cmd(socket: PathBuf, mock: bool) -> Result<()> {
 }
 
 async fn run_tui_cmd(socket: PathBuf, mock: bool) -> Result<()> {
-    ensure_agent(&socket, mock).await?;
+    bward_tui::recovery::ensure_agent(&socket, mock).await?;
     let clipboard = bward_clipboard::select()
         .with_context(|| "no clipboard backend available")?;
     bward_tui::run_tui(socket, mock, clipboard).await
-}
-
-/// If the agent socket isn't accepting connections, spawn `bward agent` in its
-/// own session (via setsid in pre_exec) and wait up to 2 seconds for the
-/// socket to appear.
-async fn ensure_agent(socket: &std::path::Path, mock: bool) -> Result<()> {
-    if UnixStream::connect(socket).await.is_ok() { return Ok(()); }
-    let exe = std::env::current_exe().context("current_exe")?;
-    let mut cmd = Command::new(&exe);
-    cmd.arg("--socket").arg(socket).arg("agent");
-    if mock { cmd.arg("--mock"); }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-
-    // Run setsid in the child between fork and exec, so the agent does not
-    // share our controlling terminal and outlives the TUI cleanly.
-    use std::os::unix::process::CommandExt;
-    unsafe {
-        cmd.pre_exec(|| {
-            nix::unistd::setsid()
-                .map(|_| ())
-                .map_err(|errno| std::io::Error::from_raw_os_error(errno as i32))
-        });
-    }
-
-    cmd.spawn()
-        .with_context(|| format!("spawning {} agent", exe.display()))?;
-
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline {
-        if UnixStream::connect(socket).await.is_ok() { return Ok(()); }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    anyhow::bail!("agent failed to come up at {}", socket.display())
 }
