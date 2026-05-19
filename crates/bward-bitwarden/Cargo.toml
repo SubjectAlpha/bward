@@ -24,8 +24,9 @@ uuid       = { workspace = true }
 serde      = { workspace = true }
 serde_json = { workspace = true }
 tokio      = { workspace = true }
+aes-gcm    = { workspace = true }
+rand       = "0.8"
 
 [dev-dependencies]
 hex        = "0.4"
-rand       = "0.8"
 wiremock   = { workspace = true }
