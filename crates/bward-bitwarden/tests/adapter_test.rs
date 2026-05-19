@@ -206,6 +206,83 @@ fn folder_with_encrypted_name_decrypts() {
 }
 
 #[test]
+fn draft_to_request_login_encrypts_recoverable_fields() {
+    use bward_bitwarden::adapter::draft_to_request;
+    use bward_bitwarden::crypto::EncString;
+    use bward_core::{ItemDraft, ItemDraftData, ItemKind, LoginDraft};
+    use std::collections::HashMap;
+
+    let user = fixture_user_key();
+    let draft = ItemDraft {
+        name: "Google".into(),
+        kind: ItemKind::Login,
+        folder: None,
+        org: None,
+        notes: None,
+        favorite: false,
+        data: ItemDraftData::Login(LoginDraft {
+            username: Some("me@example.com".into()),
+            password: Some("hunter2".into()),
+            totp: None,
+            uris: vec!["https://google.com".into()],
+        }),
+    };
+    let req = draft_to_request(&draft, &user, &HashMap::new()).unwrap();
+    assert_eq!(req.kind, 1);
+
+    let name_es = EncString::parse(&req.name).unwrap();
+    let name = String::from_utf8(name_es.decrypt_symmetric(&user).unwrap()).unwrap();
+    assert_eq!(name, "Google");
+
+    let login = req.login.unwrap();
+    let pw_es = EncString::parse(login.password.as_ref().unwrap()).unwrap();
+    let pw = String::from_utf8(pw_es.decrypt_symmetric(&user).unwrap()).unwrap();
+    assert_eq!(pw, "hunter2");
+}
+
+#[test]
+fn draft_to_request_missing_org_key_errors() {
+    use bward_bitwarden::adapter::draft_to_request;
+    use bward_core::{ItemDraft, ItemDraftData, ItemKind, LoginDraft, OrgId};
+    use std::collections::HashMap;
+
+    let user = fixture_user_key();
+    let draft = ItemDraft {
+        name: "x".into(),
+        kind: ItemKind::Login,
+        folder: None,
+        org: Some(OrgId("org-1".into())),
+        notes: None,
+        favorite: false,
+        data: ItemDraftData::Login(LoginDraft::default()),
+    };
+    let err = draft_to_request(&draft, &user, &HashMap::new());
+    assert!(err.is_err());
+}
+
+#[test]
+fn draft_to_request_note_maps_to_kind_2() {
+    use bward_bitwarden::adapter::draft_to_request;
+    use bward_core::{ItemDraft, ItemDraftData, ItemKind};
+    use std::collections::HashMap;
+
+    let user = fixture_user_key();
+    let draft = ItemDraft {
+        name: "Note".into(),
+        kind: ItemKind::Note,
+        folder: None,
+        org: None,
+        notes: Some("secret note".into()),
+        favorite: false,
+        data: ItemDraftData::Note,
+    };
+    let req = draft_to_request(&draft, &user, &HashMap::new()).unwrap();
+    assert_eq!(req.kind, 2);
+    assert!(req.secure_note.is_some());
+    assert!(req.notes.is_some());
+}
+
+#[test]
 fn org_passes_through_with_plaintext_name() {
     let user = fixture_user_key();
     let mut profile = empty_profile();

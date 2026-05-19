@@ -10,16 +10,18 @@ use std::collections::HashMap;
 
 use bward_core::{
     CardItem as DomainCard, Folder as DomainFolder, FolderId,
-    IdentityItem as DomainIdentity, ItemId, ItemKind, LoginItem as DomainLogin,
-    NoteItem as DomainNote, OrgId, Organization as DomainOrg, VaultItem,
-    VaultItemData, VaultItemSummary,
+    IdentityItem as DomainIdentity, ItemDraft, ItemId, ItemKind,
+    LoginItem as DomainLogin, NoteItem as DomainNote, OrgId,
+    Organization as DomainOrg, VaultItem, VaultItemData, VaultItemSummary,
 };
 use tracing::{debug, warn};
 
 use crate::api::types::{
-    Cipher, CipherType, OrganizationProfile, SyncResponse,
+    CardRequest, Cipher, CipherRequest, CipherType, IdentityRequest,
+    LoginRequest, LoginUriRequest, OrganizationProfile, SecureNoteRequest,
+    SyncResponse,
 };
-use crate::crypto::{EncString, OrgKey, StretchedKey};
+use crate::crypto::{enc_string::encrypt_symmetric, enc_string::encrypt_with_org, CryptoError, EncString, OrgKey, StretchedKey};
 
 #[derive(Debug, Clone)]
 pub struct Decrypted {
@@ -185,4 +187,98 @@ fn decrypt_cipher(
 
 fn extract_host(uri: &str) -> Option<String> {
     url::Url::parse(uri).ok().and_then(|u| u.host_str().map(|s| s.to_string()))
+}
+
+/// Encrypt an ItemDraft into a CipherRequest ready to POST/PUT.
+pub fn draft_to_request(
+    draft: &ItemDraft,
+    user_key: &StretchedKey,
+    org_keys: &HashMap<OrgId, OrgKey>,
+) -> Result<CipherRequest, CryptoError> {
+    use bward_core::ItemDraftData;
+
+    let org_key: Option<&OrgKey> = match &draft.org {
+        Some(oid) => Some(org_keys.get(oid)
+            .ok_or(CryptoError::UnsupportedType(0))?),
+        None => None,
+    };
+
+    let enc = |plaintext: &str| -> Result<String, CryptoError> {
+        let es = match org_key {
+            Some(ok) => encrypt_with_org(ok, plaintext.as_bytes())?,
+            None => encrypt_symmetric(user_key, plaintext.as_bytes())?,
+        };
+        Ok(es.to_string())
+    };
+    let enc_opt = |o: &Option<String>| -> Result<Option<String>, CryptoError> {
+        match o {
+            Some(s) => Ok(Some(enc(s)?)),
+            None => Ok(None),
+        }
+    };
+
+    let (kind, login, secure_note, card, identity) = match &draft.data {
+        ItemDraftData::Login(l) => {
+            let lr = LoginRequest {
+                username: enc_opt(&l.username)?,
+                password: enc_opt(&l.password)?,
+                totp: enc_opt(&l.totp)?,
+                uris: l.uris.iter()
+                    .map(|u| Ok(LoginUriRequest { uri: Some(enc(u)?), match_kind: None }))
+                    .collect::<Result<Vec<_>, CryptoError>>()?,
+            };
+            (1u8, Some(lr), None, None, None)
+        }
+        ItemDraftData::Note => {
+            (2u8, None, Some(SecureNoteRequest { kind: 0 }), None, None)
+        }
+        ItemDraftData::Card(c) => {
+            let cr = CardRequest {
+                cardholder_name: enc_opt(&c.cardholder)?,
+                brand: enc_opt(&c.brand)?,
+                number: enc_opt(&c.number)?,
+                exp_month: enc_opt(&c.exp_month)?,
+                exp_year: enc_opt(&c.exp_year)?,
+                code: enc_opt(&c.cvv)?,
+            };
+            (3u8, None, None, Some(cr), None)
+        }
+        ItemDraftData::Identity(i) => {
+            let ir = IdentityRequest {
+                title: enc_opt(&i.title)?,
+                first_name: enc_opt(&i.first_name)?,
+                middle_name: None,
+                last_name: enc_opt(&i.last_name)?,
+                address1: enc_opt(&i.address)?,
+                address2: None,
+                address3: None,
+                city: None,
+                state: None,
+                postal_code: None,
+                country: None,
+                company: None,
+                email: enc_opt(&i.email)?,
+                phone: enc_opt(&i.phone)?,
+                ssn: None,
+                username: None,
+                passport_number: None,
+                license_number: None,
+            };
+            (4u8, None, None, None, Some(ir))
+        }
+    };
+
+    Ok(CipherRequest {
+        kind,
+        name: enc(&draft.name)?,
+        notes: enc_opt(&draft.notes)?,
+        folder_id: draft.folder.as_ref().map(|f| f.0.clone()),
+        organization_id: draft.org.as_ref().map(|o| o.0.clone()),
+        favorite: draft.favorite,
+        login,
+        secure_note,
+        card,
+        identity,
+        fields: vec![],
+    })
 }
