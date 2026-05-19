@@ -1,11 +1,16 @@
 //! Wire types for the Bitwarden API.
 
 pub mod cipher;
+pub mod cipher_request;
 pub mod folder;
 pub mod misc;
 pub mod profile;
 pub mod sync_response;
 
+pub use cipher_request::{
+    CardRequest, CipherRequest, FieldRequest, IdentityRequest, LoginRequest,
+    LoginUriRequest, SecureNoteRequest,
+};
 pub use cipher::{
     Attachment, CardItem, Cipher, CipherField, CipherType, Fido2Credential,
     IdentityItem, LoginItem, LoginUri, PasswordHistory, SecureNoteItem,
