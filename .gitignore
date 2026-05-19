@@ -1,3 +1,4 @@
 /target
 docs/superpowers
 crates/bward-bitwarden/tests/fixtures/bitwarden.json
+crates/bward-bitwarden/tests/fixtures/api-live.json
