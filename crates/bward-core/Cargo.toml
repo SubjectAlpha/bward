@@ -15,6 +15,7 @@ directories = "5"
 serde       = { workspace = true }
 thiserror   = { workspace = true }
 toml        = "0.8"
+uuid        = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

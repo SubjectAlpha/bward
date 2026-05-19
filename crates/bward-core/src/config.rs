@@ -12,6 +12,10 @@ pub struct Config {
     pub email: String,
     #[serde(default = "default_auto_lock_minutes")]
     pub auto_lock_minutes: u32,
+    /// Stable per-installation UUID. Persisted across runs so trust-device
+    /// tokens stay valid. Generated lazily by `ensure_device_id`.
+    #[serde(default)]
+    pub device_identifier: Option<String>,
 }
 
 fn default_auto_lock_minutes() -> u32 { 15 }
@@ -66,6 +70,19 @@ impl Config {
             .map_err(|e| Error::Backend(format!("rename {} → {}: {e}", tmp.display(), path.display())))?;
         Ok(())
     }
+
+    /// Return `device_identifier`, generating + persisting if absent.
+    /// On generation: writes a UUID v4 into the in-memory Config AND saves
+    /// the file. Returns the identifier string.
+    pub fn ensure_device_id(&mut self, path: &Path) -> Result<String> {
+        if let Some(id) = &self.device_identifier {
+            return Ok(id.clone());
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.device_identifier = Some(id.clone());
+        self.save_to(path)?;
+        Ok(id)
+    }
 }
 
 #[cfg(unix)]
@@ -98,6 +115,7 @@ mod tests {
             server_url: "https://vault.bitwarden.com".into(),
             email: "me@example.com".into(),
             auto_lock_minutes: 15,
+            device_identifier: None,
         }
     }
 
@@ -161,5 +179,40 @@ mod tests {
         // And the real file is correct.
         let back = Config::load_from(&path).unwrap().unwrap();
         assert_eq!(back, fixture());
+    }
+
+    #[test]
+    fn ensure_device_id_generates_when_absent_and_persists() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("c.toml");
+        let mut cfg = Config {
+            server_url: "https://x".into(),
+            email: "me@x".into(),
+            auto_lock_minutes: 15,
+            device_identifier: None,
+        };
+        cfg.save_to(&path).unwrap();
+        let id1 = cfg.ensure_device_id(&path).unwrap();
+        assert_eq!(id1.len(), 36);  // UUID hyphenated
+        assert_eq!(cfg.device_identifier.as_deref(), Some(id1.as_str()));
+
+        // Reload from disk; field is present.
+        let reloaded = Config::load_from(&path).unwrap().unwrap();
+        assert_eq!(reloaded.device_identifier.as_deref(), Some(id1.as_str()));
+    }
+
+    #[test]
+    fn ensure_device_id_returns_existing_unchanged() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("c.toml");
+        let mut cfg = Config {
+            server_url: "https://x".into(),
+            email: "me@x".into(),
+            auto_lock_minutes: 15,
+            device_identifier: Some("fixed-uuid".into()),
+        };
+        cfg.save_to(&path).unwrap();
+        let id = cfg.ensure_device_id(&path).unwrap();
+        assert_eq!(id, "fixed-uuid");
     }
 }

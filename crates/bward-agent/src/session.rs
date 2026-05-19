@@ -172,6 +172,7 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
                 server_url: server,
                 email,
                 auto_lock_minutes: 15,
+                device_identifier: None,
             };
             match cfg.save_to(&config.path) {
                 Ok(()) => (Response::Ok, false),
