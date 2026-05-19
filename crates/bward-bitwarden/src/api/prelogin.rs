@@ -28,16 +28,16 @@ impl PreloginResponse {
             0 => Ok(KdfParams::Pbkdf2 { iterations: self.kdf_iterations }),
             1 => {
                 let memory_kib = self.kdf_memory
-                    .ok_or_else(|| ApiError::BadServerUrl("missing kdfMemory for Argon2id".into()))?;
+                    .ok_or_else(|| ApiError::BadResponseContent("missing kdfMemory for Argon2id".into()))?;
                 let parallelism = self.kdf_parallelism
-                    .ok_or_else(|| ApiError::BadServerUrl("missing kdfParallelism for Argon2id".into()))?;
+                    .ok_or_else(|| ApiError::BadResponseContent("missing kdfParallelism for Argon2id".into()))?;
                 Ok(KdfParams::Argon2id {
                     iterations: self.kdf_iterations,
                     memory_kib,
                     parallelism,
                 })
             }
-            other => Err(ApiError::BadServerUrl(format!("unknown kdf type: {other}"))),
+            other => Err(ApiError::BadResponseContent(format!("unknown kdf type: {other}"))),
         }
     }
 }

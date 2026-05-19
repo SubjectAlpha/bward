@@ -1,32 +1,48 @@
 //! Cipher and its sub-item types.
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub enum CipherType {
-    Login = 1,
-    SecureNote = 2,
-    Card = 3,
-    Identity = 4,
+    Login,        // 1
+    SecureNote,   // 2
+    Card,         // 3
+    Identity,     // 4
+    Other(u8),    // forward compat — preserve unknown type IDs
+}
+
+impl CipherType {
+    pub fn from_id(id: u8) -> Self {
+        match id {
+            1 => Self::Login,
+            2 => Self::SecureNote,
+            3 => Self::Card,
+            4 => Self::Identity,
+            other => Self::Other(other),
+        }
+    }
+
+    pub fn id(&self) -> u8 {
+        match *self {
+            Self::Login => 1,
+            Self::SecureNote => 2,
+            Self::Card => 3,
+            Self::Identity => 4,
+            Self::Other(n) => n,
+        }
+    }
 }
 
 impl<'de> Deserialize<'de> for CipherType {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let n = u8::deserialize(d)?;
-        match n {
-            1 => Ok(CipherType::Login),
-            2 => Ok(CipherType::SecureNote),
-            3 => Ok(CipherType::Card),
-            4 => Ok(CipherType::Identity),
-            _ => Err(de::Error::custom(format!("unknown CipherType {n}"))),
-        }
+        let id = u8::deserialize(d)?;
+        Ok(Self::from_id(id))
     }
 }
 
 impl Serialize for CipherType {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_u8(*self as u8)
+        self.id().serialize(s)
     }
 }
 
@@ -243,6 +259,14 @@ mod tests {
     fn cipher_type_deserializes_as_int() {
         assert_eq!(serde_json::from_str::<CipherType>("1").unwrap(), CipherType::Login);
         assert_eq!(serde_json::from_str::<CipherType>("4").unwrap(), CipherType::Identity);
+    }
+
+    #[test]
+    fn unknown_cipher_type_is_preserved_as_other() {
+        let unknown: CipherType = serde_json::from_str("99").unwrap();
+        assert_eq!(unknown, CipherType::Other(99));
+        let json = serde_json::to_string(&unknown).unwrap();
+        assert_eq!(json, "99");
     }
 
     #[test]

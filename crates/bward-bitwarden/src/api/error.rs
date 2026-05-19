@@ -22,6 +22,8 @@ pub enum ApiError {
     CaptchaRequired,
     #[error("mfa required")]
     Mfa(MfaContext),
+    #[error("bad response content: {0}")]
+    BadResponseContent(String),
 }
 
 #[derive(Debug, Clone)]

@@ -65,6 +65,7 @@ pub enum LoginOutcome {
     MfaRequired {
         providers: Vec<MfaProvider>,
         captcha_required: bool,
+        captcha_bypass_token: Option<String>,
     },
 }
 
@@ -136,8 +137,8 @@ impl ApiClient {
         );
         match self.post_token_form(form).await? {
             LoginOutcome::Tokens(t) => Ok(t),
-            LoginOutcome::MfaRequired { providers, captcha_required: _ } => {
-                Err(ApiError::Mfa(MfaContext { providers, captcha_bypass: None }))
+            LoginOutcome::MfaRequired { providers, captcha_required: _, captcha_bypass_token } => {
+                Err(ApiError::Mfa(MfaContext { providers, captcha_bypass: captcha_bypass_token }))
             }
         }
     }
@@ -159,6 +160,9 @@ impl ApiClient {
     /// Build the standard password-grant form body. `mfa` is `Some((code, provider))`
     /// for MFA continuation. Exposed `pub #[doc(hidden)]` for external integration
     /// tests of the exact wire-bytes encoding.
+    ///
+    /// TODO(B4): The `_bypass` parameter is a placeholder for forwarding
+    /// `captchaResponse=<token>` once B4 wires the captcha continuation flow.
     #[doc(hidden)]
     pub fn build_password_form(
         &self,
@@ -192,6 +196,9 @@ impl ApiClient {
         let url = self.url("/identity/connect/token")?;
         let resp = self.http.post(url).form(&form).send().await?;
         let status = resp.status();
+        let retry_after = resp.headers().get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok());
         let body = resp.text().await.unwrap_or_default();
 
         if status.is_success() {
@@ -217,6 +224,7 @@ impl ApiClient {
                 return Ok(LoginOutcome::MfaRequired {
                     providers,
                     captcha_required: err.captcha_bypass_token.is_some(),
+                    captcha_bypass_token: err.captcha_bypass_token,
                 });
             }
             if err.error == "invalid_grant" {
@@ -228,7 +236,7 @@ impl ApiClient {
 
         if status.as_u16() == 401 { return Err(ApiError::Unauthorized); }
         if status.as_u16() == 429 {
-            return Err(ApiError::RateLimited { retry_after_secs: None });
+            return Err(ApiError::RateLimited { retry_after_secs: retry_after });
         }
         Err(ApiError::Http { status: status.as_u16(), body })
     }

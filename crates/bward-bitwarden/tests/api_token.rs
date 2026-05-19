@@ -54,10 +54,11 @@ async fn login_mfa_required_returns_providers() {
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     match client.login_password(req()).await.unwrap() {
-        LoginOutcome::MfaRequired { providers, captcha_required } => {
+        LoginOutcome::MfaRequired { providers, captcha_required, captcha_bypass_token } => {
             assert!(providers.contains(&MfaProvider::Authenticator));
             assert!(providers.contains(&MfaProvider::Email));
             assert!(!captcha_required);
+            assert!(captcha_bypass_token.is_none());
         }
         other => panic!("expected MfaRequired, got {other:?}"),
     }

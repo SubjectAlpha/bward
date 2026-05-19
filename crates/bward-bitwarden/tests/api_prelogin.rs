@@ -67,7 +67,7 @@ async fn prelogin_argon2id_missing_memory_errors() {
     let client = ApiClient::new(&server.uri(), "dev-uuid".into()).unwrap();
     let pl = client.prelogin("me@example.com").await.unwrap();
     let err = pl.to_kdf_params().unwrap_err();
-    assert!(matches!(err, ApiError::BadServerUrl(_)));
+    assert!(matches!(err, ApiError::BadResponseContent(_)));
 }
 
 #[tokio::test]
