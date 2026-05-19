@@ -181,6 +181,37 @@ pub fn encrypt_with_org(
     })
 }
 
+impl std::fmt::Display for EncString {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use base64::Engine;
+        let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        match self.kind {
+            EncStringKind::AesCbc256B64 => {
+                let iv = self.iv.as_deref().ok_or(std::fmt::Error)?;
+                write!(f, "0.{}|{}", b64(iv), b64(&self.data))
+            }
+            EncStringKind::AesCbc128HmacSha256B64
+            | EncStringKind::AesCbc256HmacSha256B64 => {
+                let id = self.kind_id();
+                let iv = self.iv.as_deref().ok_or(std::fmt::Error)?;
+                let mac = self.mac.as_deref().ok_or(std::fmt::Error)?;
+                write!(f, "{}.{}|{}|{}", id, b64(iv), b64(&self.data), b64(mac))
+            }
+            EncStringKind::Rsa2048OaepSha256B64
+            | EncStringKind::Rsa2048OaepSha1B64 => {
+                let id = self.kind_id();
+                write!(f, "{}.{}", id, b64(&self.data))
+            }
+            EncStringKind::Rsa2048OaepSha256HmacSha256B64
+            | EncStringKind::Rsa2048OaepSha1HmacSha256B64 => {
+                let id = self.kind_id();
+                let mac = self.mac.as_deref().ok_or(std::fmt::Error)?;
+                write!(f, "{}.{}|{}", id, b64(&self.data), b64(mac))
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,5 +373,63 @@ mod tests {
         let b = crate::crypto::enc_string::encrypt_symmetric(&stretched, pt).unwrap();
         assert_ne!(a.iv, b.iv);
         assert_ne!(a.data, b.data);
+    }
+
+    #[test]
+    fn display_roundtrips_through_parse_for_type_2() {
+        let stretched = StretchedKey::new(
+            EncKey::from_bytes([0x77u8; 32]),
+            MacKey::from_bytes([0x88u8; 32]),
+        );
+        let encrypted = crate::crypto::enc_string::encrypt_symmetric(&stretched, b"secret").unwrap();
+        let wire = format!("{}", encrypted);
+        assert!(wire.starts_with("2."));
+        let parsed = EncString::parse(&wire).unwrap();
+        assert_eq!(parsed, encrypted);
+    }
+
+    #[test]
+    fn display_for_type_4_uses_single_segment() {
+        let es = EncString {
+            kind: EncStringKind::Rsa2048OaepSha1B64,
+            data: vec![0x44u8; 32],
+            iv: None,
+            mac: None,
+        };
+        let wire = format!("{}", es);
+        assert!(wire.starts_with("4."));
+        assert!(!wire.contains('|'));
+        let parsed = EncString::parse(&wire).unwrap();
+        assert_eq!(parsed, es);
+    }
+
+    #[test]
+    fn display_for_type_5_includes_mac() {
+        let es = EncString {
+            kind: EncStringKind::Rsa2048OaepSha256HmacSha256B64,
+            data: vec![0x55u8; 32],
+            iv: None,
+            mac: Some(vec![0x66u8; 32]),
+        };
+        let wire = format!("{}", es);
+        assert!(wire.starts_with("5."));
+        assert_eq!(wire.matches('|').count(), 1);
+        let parsed = EncString::parse(&wire).unwrap();
+        assert_eq!(parsed, es);
+    }
+
+    #[test]
+    fn display_for_type_0_includes_iv_no_mac() {
+        let es = EncString {
+            kind: EncStringKind::AesCbc256B64,
+            data: vec![0x22u8; 16],
+            iv: Some(vec![0x11u8; 16]),
+            mac: None,
+        };
+        let wire = format!("{}", es);
+        assert!(wire.starts_with("0."));
+        assert_eq!(wire.matches('|').count(), 1);
+        let parsed = EncString::parse(&wire).unwrap();
+        assert_eq!(parsed, es);
     }
 }
