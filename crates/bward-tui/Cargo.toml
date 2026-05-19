@@ -15,3 +15,7 @@ ratatui         = { workspace = true }
 tokio           = { workspace = true }
 tokio-stream    = { workspace = true }
 tracing         = { workspace = true }
+nucleo          = { workspace = true }
+
+[dev-dependencies]
+insta           = { workspace = true }
