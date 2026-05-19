@@ -11,4 +11,6 @@ pub use cipher::{
     IdentityItem, LoginItem, LoginUri, PasswordHistory, SecureNoteItem,
 };
 pub use folder::{Collection, Folder};
+pub use misc::{Domains, GlobalEquivalentDomain, Policy, Send, SendFile, SendText};
 pub use profile::{OrganizationProfile, Profile, ProviderProfile};
+pub use sync_response::SyncResponse;
