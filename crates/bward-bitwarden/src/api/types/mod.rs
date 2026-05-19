@@ -1,0 +1,7 @@
+//! Wire types for the Bitwarden API.
+
+pub mod cipher;
+pub mod folder;
+pub mod misc;
+pub mod profile;
+pub mod sync_response;

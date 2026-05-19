@@ -1,0 +1,1 @@
+//! SyncResponse aggregate type.
