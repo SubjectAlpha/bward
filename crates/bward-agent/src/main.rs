@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
-use anyhow::Result;
-use bward_core::mock::MockBackend;
+use anyhow::{Context, Result};
+use bward_bitwarden::backend::BitwardenBackend;
+use bward_bitwarden::store::StorePaths;
+use bward_core::Backend;
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
@@ -11,6 +13,9 @@ struct Args {
     /// Override socket path (default $XDG_RUNTIME_DIR/bward-agent.sock).
     #[arg(long)]
     socket: Option<PathBuf>,
+    /// Use the in-memory MockBackend instead of real Bitwarden (dev only).
+    #[arg(long)]
+    mock: bool,
 }
 
 #[tokio::main]
@@ -24,7 +29,32 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     let socket = args.socket.unwrap_or_else(bward_agent::default_socket_path);
     let config_path = bward_core::Config::default_path();
-    let config = bward_agent::session::ConfigSource::new(config_path);
-    let backend = Box::new(MockBackend::new());
+    let config = bward_agent::session::ConfigSource::new(config_path.clone());
+
+    let backend: Box<dyn Backend> = if args.mock {
+        Box::new(bward_core::mock::MockBackend::new())
+    } else {
+        let store_paths = StorePaths::default_xdg();
+        if BitwardenBackend::has_cached_vault(&store_paths) {
+            Box::new(
+                BitwardenBackend::from_cache(store_paths)
+                    .context("loading cached vault")?,
+            )
+        } else {
+            // No cache: agent starts in LoggedOut state. The TUI walks the
+            // user through Setup → Login; login() receives real server/email
+            // via the IPC payload and overwrites the placeholder values.
+            let cfg = bward_core::Config::load_from(&config_path).ok().flatten();
+            let server = cfg.as_ref()
+                .map(|c| c.server_url.as_str())
+                .unwrap_or("https://placeholder.invalid");
+            let email = cfg.as_ref().map(|c| c.email.as_str()).unwrap_or("");
+            Box::new(
+                BitwardenBackend::new(server, email, store_paths)
+                    .context("constructing BitwardenBackend")?,
+            )
+        }
+    };
+
     bward_agent::run_agent(&socket, backend, config).await
 }

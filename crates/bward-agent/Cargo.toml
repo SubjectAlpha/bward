@@ -10,8 +10,9 @@ name = "bward-agent"
 path = "src/main.rs"
 
 [dependencies]
-bward-core = { workspace = true, features = ["mock"] }
-bward-ipc  = { workspace = true }
+bward-core       = { workspace = true, features = ["mock"] }
+bward-ipc        = { workspace = true }
+bward-bitwarden  = { workspace = true }
 anyhow     = { workspace = true }
 clap       = { workspace = true }
 nix        = { workspace = true }

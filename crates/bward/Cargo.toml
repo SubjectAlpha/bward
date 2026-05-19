@@ -10,8 +10,9 @@ name = "bward"
 path = "src/main.rs"
 
 [dependencies]
-bward-core      = { workspace = true, features = ["mock"] }
-bward-agent     = { workspace = true }
+bward-core       = { workspace = true, features = ["mock"] }
+bward-agent      = { workspace = true }
+bward-bitwarden  = { workspace = true }
 bward-clipboard = { workspace = true }
 bward-ipc       = { workspace = true }
 bward-tui       = { workspace = true }

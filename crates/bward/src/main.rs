@@ -16,6 +16,10 @@ struct Cli {
     /// Override the agent socket path.
     #[arg(long, global = true)]
     socket: Option<PathBuf>,
+
+    /// Use the in-memory MockBackend (dev only).
+    #[arg(long, global = true)]
+    mock: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -37,20 +41,43 @@ async fn main() -> Result<()> {
     let socket = cli.socket.clone().unwrap_or_else(bward_agent::default_socket_path);
 
     match cli.cmd {
-        Some(Cmd::Agent) => run_agent_cmd(socket).await,
-        None => run_tui_cmd(socket).await,
+        Some(Cmd::Agent) => run_agent_cmd(socket, cli.mock).await,
+        None => run_tui_cmd(socket, cli.mock).await,
     }
 }
 
-async fn run_agent_cmd(socket: PathBuf) -> Result<()> {
+async fn run_agent_cmd(socket: PathBuf, mock: bool) -> Result<()> {
     let config_path = bward_core::Config::default_path();
-    let config = bward_agent::session::ConfigSource::new(config_path);
-    let backend = Box::new(bward_core::mock::MockBackend::new());
+    let config = bward_agent::session::ConfigSource::new(config_path.clone());
+    let backend: Box<dyn bward_core::Backend> = if mock {
+        Box::new(bward_core::mock::MockBackend::new())
+    } else {
+        let store_paths = bward_bitwarden::store::StorePaths::default_xdg();
+        if bward_bitwarden::backend::BitwardenBackend::has_cached_vault(&store_paths) {
+            Box::new(
+                bward_bitwarden::backend::BitwardenBackend::from_cache(store_paths)
+                    .context("loading cached vault")?,
+            )
+        } else {
+            // No cache: agent starts in LoggedOut state. The TUI walks the
+            // user through Setup → Login; login() receives real server/email
+            // via the IPC payload and overwrites the placeholder values.
+            let cfg = bward_core::Config::load_from(&config_path).ok().flatten();
+            let server = cfg.as_ref()
+                .map(|c| c.server_url.as_str())
+                .unwrap_or("https://placeholder.invalid");
+            let email = cfg.as_ref().map(|c| c.email.as_str()).unwrap_or("");
+            Box::new(
+                bward_bitwarden::backend::BitwardenBackend::new(server, email, store_paths)
+                    .context("constructing BitwardenBackend")?,
+            )
+        }
+    };
     bward_agent::run_agent(&socket, backend, config).await
 }
 
-async fn run_tui_cmd(socket: PathBuf) -> Result<()> {
-    ensure_agent(&socket).await?;
+async fn run_tui_cmd(socket: PathBuf, mock: bool) -> Result<()> {
+    ensure_agent(&socket, mock).await?;
     let stream = UnixStream::connect(&socket)
         .await
         .with_context(|| format!("connecting to agent at {}", socket.display()))?;
@@ -62,13 +89,13 @@ async fn run_tui_cmd(socket: PathBuf) -> Result<()> {
 /// If the agent socket isn't accepting connections, spawn `bward agent` in its
 /// own session (via setsid in pre_exec) and wait up to 2 seconds for the
 /// socket to appear.
-async fn ensure_agent(socket: &std::path::Path) -> Result<()> {
+async fn ensure_agent(socket: &std::path::Path, mock: bool) -> Result<()> {
     if UnixStream::connect(socket).await.is_ok() { return Ok(()); }
     let exe = std::env::current_exe().context("current_exe")?;
     let mut cmd = Command::new(&exe);
-    cmd.arg("--socket").arg(socket)
-        .arg("agent")
-        .stdin(Stdio::null())
+    cmd.arg("--socket").arg(socket).arg("agent");
+    if mock { cmd.arg("--mock"); }
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
