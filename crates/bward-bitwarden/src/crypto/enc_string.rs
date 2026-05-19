@@ -13,7 +13,7 @@ use base64::Engine;
 
 use crate::crypto::error::CryptoError;
 use crate::crypto::keys::{OrgKey, StretchedKey};
-use crate::crypto::sym::aes_cbc_hmac_decrypt;
+use crate::crypto::sym::{aes_cbc_hmac_decrypt, aes_cbc_hmac_encrypt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncStringKind {
@@ -151,6 +151,36 @@ impl EncString {
     }
 }
 
+/// Encrypt `plaintext` with a user-stretched key, producing a Type-2 EncString
+/// (AES-256-CBC + HMAC-SHA256) with a fresh random IV.
+pub fn encrypt_symmetric(
+    key: &StretchedKey,
+    plaintext: &[u8],
+) -> Result<EncString, CryptoError> {
+    let (ct, mac, iv) = aes_cbc_hmac_encrypt(&key.enc, &key.mac, plaintext)?;
+    Ok(EncString {
+        kind: EncStringKind::AesCbc256HmacSha256B64,
+        data: ct,
+        iv: Some(iv.to_vec()),
+        mac: Some(mac),
+    })
+}
+
+/// Encrypt `plaintext` with an organization key (same Type-2 format,
+/// different key source).
+pub fn encrypt_with_org(
+    key: &OrgKey,
+    plaintext: &[u8],
+) -> Result<EncString, CryptoError> {
+    let (ct, mac, iv) = aes_cbc_hmac_encrypt(&key.enc, &key.mac, plaintext)?;
+    Ok(EncString {
+        kind: EncStringKind::AesCbc256HmacSha256B64,
+        data: ct,
+        iv: Some(iv.to_vec()),
+        mac: Some(mac),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,5 +309,38 @@ mod tests {
         let key = StretchedKey::new(EncKey::from_bytes([0; 32]), MacKey::from_bytes([0; 32]));
         let err = parsed.decrypt_symmetric(&key).unwrap_err();
         assert!(matches!(err, CryptoError::UnsupportedType(1)));
+    }
+
+    #[test]
+    fn encrypt_symmetric_then_decrypt_roundtrips() {
+        let enc = EncKey::from_bytes([0x33u8; 32]);
+        let mac = MacKey::from_bytes([0x44u8; 32]);
+        let stretched = StretchedKey::new(enc, mac);
+        let plaintext = b"hunter2";
+        let encrypted = crate::crypto::enc_string::encrypt_symmetric(&stretched, plaintext).unwrap();
+        assert_eq!(encrypted.kind, EncStringKind::AesCbc256HmacSha256B64);
+        let recovered = encrypted.decrypt_symmetric(&stretched).unwrap();
+        assert_eq!(recovered, plaintext);
+    }
+
+    #[test]
+    fn encrypt_with_org_then_decrypt_with_org_roundtrips() {
+        let enc = EncKey::from_bytes([0x55u8; 32]);
+        let mac = MacKey::from_bytes([0x66u8; 32]);
+        let org = OrgKey { enc, mac };
+        let plaintext = b"shared secret";
+        let encrypted = crate::crypto::enc_string::encrypt_with_org(&org, plaintext).unwrap();
+        let recovered = encrypted.decrypt_with_org(&org).unwrap();
+        assert_eq!(recovered, plaintext);
+    }
+
+    #[test]
+    fn two_encryptions_of_same_plaintext_have_different_iv() {
+        let stretched = StretchedKey::new(EncKey::from_bytes([0; 32]), MacKey::from_bytes([0; 32]));
+        let pt = b"identical";
+        let a = crate::crypto::enc_string::encrypt_symmetric(&stretched, pt).unwrap();
+        let b = crate::crypto::enc_string::encrypt_symmetric(&stretched, pt).unwrap();
+        assert_ne!(a.iv, b.iv);
+        assert_ne!(a.data, b.data);
     }
 }
