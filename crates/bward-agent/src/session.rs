@@ -180,8 +180,9 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
             }
         }
         Request::HasCachedVault => {
-            // B4 will check for vault.enc on disk; for B1 there is no cache.
-            (Response::HasCachedVault(false), false)
+            let paths = bward_bitwarden::store::StorePaths::default_xdg();
+            let has = bward_bitwarden::backend::BitwardenBackend::has_cached_vault(&paths);
+            (Response::HasCachedVault(has), false)
         }
         Request::Shutdown => (Response::Ok, true),
     }
@@ -373,7 +374,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn has_cached_vault_returns_false_in_b1() {
+    async fn has_cached_vault_returns_false_when_no_disk_cache() {
+        let xdg_tmp = tempfile::tempdir().unwrap();
+        // SAFETY: tests run sequentially in this crate; setting env vars is OK.
+        unsafe { std::env::set_var("XDG_DATA_HOME", xdg_tmp.path()); }
+
         let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
         let config = config_in(&tmp);

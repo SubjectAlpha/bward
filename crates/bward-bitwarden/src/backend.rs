@@ -45,9 +45,7 @@ enum State {
         captcha_bypass: Option<String>,
     },
     Unlocked {
-        master_key: MasterKey,
         user_key: StretchedKey,
-        private_key_der: Option<Vec<u8>>,
         org_keys: HashMap<bward_core::OrgId, OrgKey>,
         tokens: AuthTokens,
         items: Vec<VaultItem>,
@@ -58,8 +56,12 @@ enum State {
 }
 
 impl BitwardenBackend {
-    pub fn new(server_url: &str, email: &str, paths: StorePaths) -> CoreResult<Self> {
-        let device_identifier = uuid::Uuid::new_v4().to_string();
+    pub fn new(
+        server_url: &str,
+        email: &str,
+        paths: StorePaths,
+        device_identifier: String,
+    ) -> CoreResult<Self> {
         let client = ApiClient::new(server_url, device_identifier.clone())
             .map_err(api_to_core)?;
         Ok(Self {
@@ -104,14 +106,19 @@ impl BitwardenBackend {
     ) -> CoreResult<()> {
         let stretched = stretch_master_key(&mk);
         let user_key = decrypt_user_key(&sync.profile.key, &stretched)?;
-        let private_key_der = match &sync.profile.private_key {
-            Some(pk) => Some(decrypt_private_key(pk, &user_key)?),
+        let private_key_der: Option<zeroize::Zeroizing<Vec<u8>>> = match &sync.profile.private_key {
+            Some(pk) => Some(zeroize::Zeroizing::new(decrypt_private_key(pk, &user_key)?)),
             None => None,
         };
         let org_keys = match &private_key_der {
             Some(der) => unwrap_org_keys(&sync.profile.organizations, der),
             None => HashMap::new(),
         };
+        // private_key_der drops here (Zeroizing::Drop zeroes the bytes)
+        drop(private_key_der);
+        // mk drops here (ZeroizeOnDrop fires)
+        drop(mk);
+
         let Decrypted { items, folders, organizations } =
             convert(&sync, &user_key, &org_keys);
 
@@ -129,9 +136,7 @@ impl BitwardenBackend {
             .map_err(|e| CoreError::Backend(format!("save session: {e}")))?;
 
         self.state = State::Unlocked {
-            master_key: mk,
             user_key,
-            private_key_der,
             org_keys,
             tokens,
             items,
@@ -185,10 +190,18 @@ impl Backend for BitwardenBackend {
     }
 
     async fn submit_mfa(&mut self, code: &str, method: CoreMfaMethod) -> CoreResult<()> {
-        let State::AwaitingMfa {
-            master_password, master_password_hash, master_key, kdf, ..
-        } = std::mem::replace(&mut self.state, State::LoggedOut) else {
-            return Err(CoreError::Backend("not awaiting mfa".into()));
+        // Borrow AwaitingMfa fields without consuming the state — we put it
+        // back via mem::replace only on success.
+        let (master_password, master_password_hash, master_key_seed, kdf) = match &self.state {
+            State::AwaitingMfa {
+                master_password, master_password_hash, master_key, kdf, ..
+            } => (
+                master_password.clone(),
+                master_password_hash.clone(),
+                master_key.clone(),
+                kdf.clone(),
+            ),
+            _ => return Err(CoreError::Backend("not awaiting mfa".into())),
         };
 
         let provider = match method {
@@ -203,9 +216,16 @@ impl Backend for BitwardenBackend {
             provider,
             trust_device: false,
         };
-        let tokens = self.client.submit_mfa(mfa_req).await.map_err(api_to_core)?;
+        let tokens = match self.client.submit_mfa(mfa_req).await {
+            Ok(t) => t,
+            Err(ApiError::Mfa(_)) => {
+                // Stay in AwaitingMfa — TUI shows "wrong code, try again".
+                return Err(CoreError::BadMfa);
+            }
+            Err(e) => return Err(api_to_core(e)),
+        };
         let sync = self.client.sync(&tokens.access_token).await.map_err(api_to_core)?;
-        self.complete_unlock(master_key, kdf, tokens, sync, &master_password).await?;
+        self.complete_unlock(master_key_seed, kdf, tokens, sync, &master_password).await?;
         Ok(())
     }
 
@@ -225,14 +245,19 @@ impl Backend for BitwardenBackend {
 
         let stretched = stretch_master_key(&mk);
         let user_key = decrypt_user_key(&sync.profile.key, &stretched)?;
-        let private_key_der = match &sync.profile.private_key {
-            Some(pk) => Some(decrypt_private_key(pk, &user_key)?),
+        let private_key_der: Option<zeroize::Zeroizing<Vec<u8>>> = match &sync.profile.private_key {
+            Some(pk) => Some(zeroize::Zeroizing::new(decrypt_private_key(pk, &user_key)?)),
             None => None,
         };
         let org_keys = match &private_key_der {
             Some(der) => unwrap_org_keys(&sync.profile.organizations, der),
             None => HashMap::new(),
         };
+        // private_key_der drops here (Zeroizing::Drop zeroes the bytes)
+        drop(private_key_der);
+        // mk drops here (ZeroizeOnDrop fires)
+        drop(mk);
+
         let Decrypted { items, folders, organizations } =
             convert(&sync, &user_key, &org_keys);
 
@@ -249,9 +274,7 @@ impl Backend for BitwardenBackend {
         };
 
         self.state = State::Unlocked {
-            master_key: mk,
             user_key,
-            private_key_der,
             org_keys,
             tokens,
             items,

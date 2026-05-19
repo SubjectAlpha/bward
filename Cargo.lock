@@ -256,6 +256,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bward-agent",
+ "bward-bitwarden",
  "bward-clipboard",
  "bward-core",
  "bward-ipc",
@@ -264,6 +265,7 @@ dependencies = [
  "nix",
  "tokio",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -271,6 +273,7 @@ name = "bward-agent"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bward-bitwarden",
  "bward-core",
  "bward-ipc",
  "clap",
@@ -280,6 +283,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -289,7 +293,9 @@ dependencies = [
  "aes 0.9.0",
  "aes-gcm",
  "argon2",
+ "async-trait",
  "base64",
+ "bward-core",
  "cbc",
  "hex",
  "hkdf",
@@ -305,6 +311,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tracing",
  "url",
  "uuid",
  "wiremock",

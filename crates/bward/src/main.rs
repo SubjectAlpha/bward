@@ -62,13 +62,22 @@ async fn run_agent_cmd(socket: PathBuf, mock: bool) -> Result<()> {
             // No cache: agent starts in LoggedOut state. The TUI walks the
             // user through Setup → Login; login() receives real server/email
             // via the IPC payload and overwrites the placeholder values.
-            let cfg = bward_core::Config::load_from(&config_path).ok().flatten();
-            let server = cfg.as_ref()
+            let cfg_opt = bward_core::Config::load_from(&config_path).ok().flatten();
+            let device_id = if let Some(mut cfg) = cfg_opt.clone() {
+                cfg.ensure_device_id(&config_path).context("device id")?
+            } else {
+                // No config yet: mint a UUID just for this session. Config
+                // will be written by SetupConfig; we don't persist this ID until
+                // the user runs Setup. Acceptable: first run before setup is
+                // ephemeral anyway.
+                uuid::Uuid::new_v4().to_string()
+            };
+            let server = cfg_opt.as_ref()
                 .map(|c| c.server_url.as_str())
                 .unwrap_or("https://placeholder.invalid");
-            let email = cfg.as_ref().map(|c| c.email.as_str()).unwrap_or("");
+            let email = cfg_opt.as_ref().map(|c| c.email.as_str()).unwrap_or("");
             Box::new(
-                bward_bitwarden::backend::BitwardenBackend::new(server, email, store_paths)
+                bward_bitwarden::backend::BitwardenBackend::new(server, email, store_paths, device_id)
                     .context("constructing BitwardenBackend")?,
             )
         }

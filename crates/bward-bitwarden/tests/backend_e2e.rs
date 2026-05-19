@@ -43,7 +43,7 @@ async fn login_then_mfa_then_sync_against_wiremock() {
         .mount_as_scoped(&server).await;
 
     let tmp = TempDir::new().unwrap();
-    let mut backend = BitwardenBackend::new(&server.uri(), "me@example.com", paths_in(&tmp))
+    let mut backend = BitwardenBackend::new(&server.uri(), "me@example.com", paths_in(&tmp), "test-uuid".into())
         .unwrap();
 
     let outcome = backend.login("me@example.com", "correct-horse", &server.uri()).await.unwrap();
