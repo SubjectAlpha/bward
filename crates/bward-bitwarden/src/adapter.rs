@@ -180,6 +180,8 @@ fn decrypt_cipher(
         folder: cipher.folder_id.as_ref().map(|s| FolderId(s.clone())),
         org: cipher.organization_id.as_ref().map(|s| OrgId(s.clone())),
         has_totp,
+        favorite: cipher.favorite,
+        deleted: cipher.deleted_date.is_some(),
     };
 
     Some(VaultItem { summary, data, notes })

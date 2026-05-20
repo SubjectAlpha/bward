@@ -52,6 +52,8 @@ pub struct VaultItemSummary {
     pub folder: Option<FolderId>,
     pub org: Option<OrgId>,
     pub has_totp: bool,
+    pub favorite: bool,
+    pub deleted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,6 +228,8 @@ mod tests {
             folder: None,
             org: None,
             has_totp: true,
+            favorite: false,
+            deleted: false,
         };
         let json = serde_json::to_string(&s).unwrap();
         let back: VaultItemSummary = serde_json::from_str(&json).unwrap();

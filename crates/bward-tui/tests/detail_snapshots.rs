@@ -15,6 +15,8 @@ fn login_item() -> VaultItemSummary {
         folder: None,
         org: None,
         has_totp: true,
+        favorite: false,
+        deleted: false,
     }
 }
 
@@ -28,6 +30,8 @@ fn card_item() -> VaultItemSummary {
         folder: None,
         org: None,
         has_totp: false,
+        favorite: false,
+        deleted: false,
     }
 }
 

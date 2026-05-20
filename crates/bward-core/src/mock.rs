@@ -49,6 +49,8 @@ impl MockBackend {
                 folder: Some(personal.id.clone()),
                 org: None,
                 has_totp: true,
+                favorite: false,
+                deleted: false,
             },
             data: VaultItemData::Login(LoginItem {
                 username: Some("me@example.com".into()),
@@ -69,6 +71,8 @@ impl MockBackend {
                 folder: Some(work.id.clone()),
                 org: None,
                 has_totp: false,
+                favorite: false,
+                deleted: false,
             },
             data: VaultItemData::Login(LoginItem {
                 username: Some("octocat".into()),
@@ -89,6 +93,8 @@ impl MockBackend {
                 folder: Some(personal.id.clone()),
                 org: None,
                 has_totp: false,
+                favorite: false,
+                deleted: false,
             },
             data: VaultItemData::Note(NoteItem {
                 body: "1111-2222\n3333-4444\n5555-6666".into(),
@@ -150,6 +156,8 @@ fn draft_to_vault_item(id: ItemId, draft: &ItemDraft) -> VaultItem {
             folder: draft.folder.clone(),
             org: draft.org.clone(),
             has_totp,
+            favorite: draft.favorite,
+            deleted: false,
         },
         data,
         notes: draft.notes.clone(),
