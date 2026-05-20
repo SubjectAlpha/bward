@@ -1,6 +1,8 @@
 //! bward-agent: daemon that owns the unlocked vault and serves IPC.
 
 pub mod session;
+#[cfg(feature = "tray")]
+pub mod tray;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,6 +48,9 @@ pub async fn run_agent(
     let activity: SharedActivity = Arc::new(Activity::new());
     activity.touch();
     let stop = Arc::new(Notify::new());
+
+    #[cfg(feature = "tray")]
+    tray::start(shared.clone(), stop.clone()).await;
 
     // Load auto-lock duration from config; 15 min default if no config.
     // Clamp to >= 60s to prevent footgun where 0 means "lock immediately".

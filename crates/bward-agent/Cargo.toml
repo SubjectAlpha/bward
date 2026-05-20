@@ -9,12 +9,19 @@ license.workspace = true
 name = "bward-agent"
 path = "src/main.rs"
 
+[features]
+default = ["tray"]
+# System-tray icon for the agent (StatusNotifierItem via DBus). Fail-soft at
+# runtime; compile out for headless/server builds with --no-default-features.
+tray = ["dep:ksni"]
+
 [dependencies]
 bward-core       = { workspace = true, features = ["mock"] }
 bward-ipc        = { workspace = true }
 bward-bitwarden  = { workspace = true }
 anyhow     = { workspace = true }
 clap       = { workspace = true }
+ksni       = { version = "0.3", features = ["tokio"], optional = true }
 nix        = { workspace = true }
 serde_json = { workspace = true }
 tokio      = { workspace = true }
