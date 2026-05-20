@@ -4,6 +4,7 @@ members = [
     "crates/bward-core",
     "crates/bward-ipc",
     "crates/bward-clipboard",
+    "crates/bward-log",
     "crates/bward-bitwarden",
     "crates/bward-agent",
     "crates/bward-tui",
@@ -23,6 +24,7 @@ bward-clipboard  = { path = "crates/bward-clipboard" }
 bward-bitwarden  = { path = "crates/bward-bitwarden" }
 bward-agent      = { path = "crates/bward-agent" }
 bward-tui        = { path = "crates/bward-tui" }
+bward-log        = { path = "crates/bward-log" }
 
 tokio        = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process", "signal"] }
 tokio-stream = "0.1"
@@ -38,6 +40,7 @@ arboard      = "3"
 nix          = { version = "0.29", features = ["process", "fs"] }
 tracing      = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender   = "0.2"
 
 aes      = "0.9"
 cbc      = { version = "0.2", features = ["alloc"] }
