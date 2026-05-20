@@ -4,13 +4,13 @@ use crate::api::types::{Cipher, CipherRequest};
 use crate::api::{ApiClient, ApiError};
 
 impl ApiClient {
-    /// POST /api/ciphers — create. Returns the server's stored Cipher.
+    /// POST /ciphers — create. Returns the server's stored Cipher.
     pub async fn create_cipher(
         &self,
         access_token: &str,
         req: &CipherRequest,
     ) -> Result<Cipher, ApiError> {
-        let url = self.url("/api/ciphers")?;
+        let url = self.api_url("/ciphers")?;
         let resp = self
             .http
             .post(url)
@@ -21,14 +21,14 @@ impl ApiClient {
         parse_cipher_response(resp).await
     }
 
-    /// PUT /api/ciphers/{id} — full update. Returns the updated Cipher.
+    /// PUT /ciphers/{id} — full update. Returns the updated Cipher.
     pub async fn update_cipher(
         &self,
         access_token: &str,
         id: &str,
         req: &CipherRequest,
     ) -> Result<Cipher, ApiError> {
-        let url = self.url(&format!("/api/ciphers/{id}"))?;
+        let url = self.api_url(&format!("/ciphers/{id}"))?;
         let resp = self
             .http
             .put(url)
@@ -39,23 +39,23 @@ impl ApiClient {
         parse_cipher_response(resp).await
     }
 
-    /// PUT /api/ciphers/{id}/delete — soft-delete (move to trash).
+    /// PUT /ciphers/{id}/delete — soft-delete (move to trash).
     pub async fn soft_delete_cipher(&self, access_token: &str, id: &str) -> Result<(), ApiError> {
-        let url = self.url(&format!("/api/ciphers/{id}/delete"))?;
+        let url = self.api_url(&format!("/ciphers/{id}/delete"))?;
         let resp = self.http.put(url).bearer_auth(access_token).send().await?;
         empty_ok(resp).await
     }
 
-    /// PUT /api/ciphers/{id}/restore — restore from trash.
+    /// PUT /ciphers/{id}/restore — restore from trash.
     pub async fn restore_cipher(&self, access_token: &str, id: &str) -> Result<(), ApiError> {
-        let url = self.url(&format!("/api/ciphers/{id}/restore"))?;
+        let url = self.api_url(&format!("/ciphers/{id}/restore"))?;
         let resp = self.http.put(url).bearer_auth(access_token).send().await?;
         empty_ok(resp).await
     }
 
-    /// DELETE /api/ciphers/{id} — permanent delete.
+    /// DELETE /ciphers/{id} — permanent delete.
     pub async fn delete_cipher(&self, access_token: &str, id: &str) -> Result<(), ApiError> {
-        let url = self.url(&format!("/api/ciphers/{id}"))?;
+        let url = self.api_url(&format!("/ciphers/{id}"))?;
         let resp = self
             .http
             .delete(url)

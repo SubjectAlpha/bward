@@ -50,7 +50,7 @@ impl PreloginResponse {
 
 impl ApiClient {
     pub async fn prelogin(&self, email: &str) -> Result<PreloginResponse, ApiError> {
-        let url = self.url("/api/accounts/prelogin")?;
+        let url = self.api_url("/accounts/prelogin")?;
         let resp = self
             .http
             .post(url)

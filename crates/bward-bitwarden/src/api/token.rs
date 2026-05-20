@@ -201,7 +201,7 @@ impl ApiClient {
     }
 
     async fn post_token_form(&self, form: Vec<(String, String)>) -> Result<LoginOutcome, ApiError> {
-        let url = self.url("/identity/connect/token")?;
+        let url = self.identity_url("/connect/token")?;
         let resp = self.http.post(url).form(&form).send().await?;
         let status = resp.status();
         let retry_after = resp

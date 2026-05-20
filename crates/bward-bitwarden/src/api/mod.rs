@@ -19,8 +19,35 @@ const USER_AGENT: &str = concat!("bward/", env!("CARGO_PKG_VERSION"));
 #[derive(Debug)]
 pub struct ApiClient {
     pub(crate) http: reqwest::Client,
-    pub(crate) server_url: url::Url,
+    /// Base for API endpoints, no trailing slash (e.g. `https://api.bitwarden.com`
+    /// for the cloud, or `https://self.hosted/api` for self-hosted).
+    pub(crate) api_base: String,
+    /// Base for identity endpoints, no trailing slash.
+    pub(crate) identity_base: String,
     pub(crate) device_identifier: String,
+}
+
+/// Map a configured server URL to its API + identity bases.
+///
+/// Bitwarden's official cloud serves API and identity on dedicated subdomains
+/// with no path prefix; self-hosted instances serve everything under one host
+/// at `/api` and `/identity`.
+fn derive_bases(server: &url::Url) -> (String, String) {
+    let host = server.host_str().unwrap_or("").to_ascii_lowercase();
+    match host.as_str() {
+        "vault.bitwarden.com" | "bitwarden.com" | "www.bitwarden.com" => (
+            "https://api.bitwarden.com".to_string(),
+            "https://identity.bitwarden.com".to_string(),
+        ),
+        "vault.bitwarden.eu" | "bitwarden.eu" => (
+            "https://api.bitwarden.eu".to_string(),
+            "https://identity.bitwarden.eu".to_string(),
+        ),
+        _ => {
+            let base = server.as_str().trim_end_matches('/');
+            (format!("{base}/api"), format!("{base}/identity"))
+        }
+    }
 }
 
 impl ApiClient {
@@ -33,6 +60,7 @@ impl ApiClient {
         if server_url.cannot_be_a_base() {
             return Err(ApiError::BadServerUrl("not a base URL".into()));
         }
+        let (api_base, identity_base) = derive_bases(&server_url);
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(Duration::from_secs(10))
@@ -41,16 +69,22 @@ impl ApiClient {
             .map_err(ApiError::Network)?;
         Ok(Self {
             http,
-            server_url,
+            api_base,
+            identity_base,
             device_identifier,
         })
     }
 
-    /// Join a path onto the configured server URL.
-    pub(crate) fn url(&self, path: &str) -> Result<url::Url, ApiError> {
-        self.server_url
-            .join(path)
-            .map_err(|e| ApiError::BadServerUrl(format!("join {path}: {e}")))
+    /// Build a URL for an API endpoint. `path` must start with `/`.
+    pub(crate) fn api_url(&self, path: &str) -> Result<url::Url, ApiError> {
+        url::Url::parse(&format!("{}{}", self.api_base, path))
+            .map_err(|e| ApiError::BadServerUrl(format!("api url {path}: {e}")))
+    }
+
+    /// Build a URL for an identity endpoint. `path` must start with `/`.
+    pub(crate) fn identity_url(&self, path: &str) -> Result<url::Url, ApiError> {
+        url::Url::parse(&format!("{}{}", self.identity_base, path))
+            .map_err(|e| ApiError::BadServerUrl(format!("identity url {path}: {e}")))
     }
 }
 
@@ -61,7 +95,6 @@ mod tests {
     #[test]
     fn new_with_valid_url_succeeds() {
         let c = ApiClient::new("https://vault.bitwarden.com", "uuid".into()).unwrap();
-        assert_eq!(c.server_url.as_str(), "https://vault.bitwarden.com/");
         assert_eq!(c.device_identifier, "uuid");
     }
 
@@ -72,19 +105,50 @@ mod tests {
     }
 
     #[test]
-    fn url_joins_path() {
+    fn official_cloud_uses_dedicated_subdomains() {
         let c = ApiClient::new("https://vault.bitwarden.com", "uuid".into()).unwrap();
-        let joined = c.url("/api/sync").unwrap();
-        assert_eq!(joined.as_str(), "https://vault.bitwarden.com/api/sync");
+        assert_eq!(
+            c.api_url("/accounts/prelogin").unwrap().as_str(),
+            "https://api.bitwarden.com/accounts/prelogin"
+        );
+        assert_eq!(
+            c.identity_url("/connect/token").unwrap().as_str(),
+            "https://identity.bitwarden.com/connect/token"
+        );
     }
 
     #[test]
-    fn url_join_replaces_base_path_for_absolute_paths() {
+    fn eu_cloud_uses_eu_subdomains() {
+        let c = ApiClient::new("https://vault.bitwarden.eu", "uuid".into()).unwrap();
+        assert_eq!(
+            c.api_url("/sync").unwrap().as_str(),
+            "https://api.bitwarden.eu/sync"
+        );
+        assert_eq!(
+            c.identity_url("/connect/token").unwrap().as_str(),
+            "https://identity.bitwarden.eu/connect/token"
+        );
+    }
+
+    #[test]
+    fn self_hosted_uses_path_prefixes() {
+        let c = ApiClient::new("https://vault.example.com", "uuid".into()).unwrap();
+        assert_eq!(
+            c.api_url("/sync").unwrap().as_str(),
+            "https://vault.example.com/api/sync"
+        );
+        assert_eq!(
+            c.identity_url("/connect/token").unwrap().as_str(),
+            "https://vault.example.com/identity/connect/token"
+        );
+    }
+
+    #[test]
+    fn self_hosted_preserves_subpath() {
         let c = ApiClient::new("https://vault.example.com/bw", "uuid".into()).unwrap();
-        // url::Url::join replaces the path component when joining an absolute
-        // path. Self-hosted users with subpath deployments need to omit the
-        // subpath from their server_url or risk this behavior.
-        let joined = c.url("/api/sync").unwrap();
-        assert_eq!(joined.as_str(), "https://vault.example.com/api/sync");
+        assert_eq!(
+            c.api_url("/sync").unwrap().as_str(),
+            "https://vault.example.com/bw/api/sync"
+        );
     }
 }
