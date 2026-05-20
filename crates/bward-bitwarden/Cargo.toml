@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 async-trait = { workspace = true }
 bward-core = { workspace = true }
+bward-log  = { workspace = true }
 aes        = { workspace = true }
 cbc        = { workspace = true }
 hmac       = { workspace = true }
