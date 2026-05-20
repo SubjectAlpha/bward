@@ -68,7 +68,9 @@ pub struct VaultItemSummary {
     pub folder: Option<FolderId>,
     pub org: Option<OrgId>,
     pub has_totp: bool,
+    #[serde(default)]
     pub favorite: bool,
+    #[serde(default)]
     pub deleted: bool,
 }
 
