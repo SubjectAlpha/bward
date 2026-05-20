@@ -198,6 +198,8 @@ pub fn draft_to_request(
     use bward_core::ItemDraftData;
 
     let org_key: Option<&OrgKey> = match &draft.org {
+        // Draft targets an org we have no key for: cannot encrypt. Reuse
+        // UnsupportedType as the nearest CryptoError (no dedicated variant).
         Some(oid) => Some(org_keys.get(oid)
             .ok_or(CryptoError::UnsupportedType(0))?),
         None => None,

@@ -283,6 +283,77 @@ fn draft_to_request_note_maps_to_kind_2() {
 }
 
 #[test]
+fn draft_to_request_card_maps_to_kind_3() {
+    use bward_bitwarden::adapter::draft_to_request;
+    use bward_bitwarden::crypto::EncString;
+    use bward_core::{CardDraft, ItemDraft, ItemDraftData, ItemKind};
+    use std::collections::HashMap;
+
+    let user = fixture_user_key();
+    let draft = ItemDraft {
+        name: "Visa".into(),
+        kind: ItemKind::Card,
+        folder: None,
+        org: None,
+        notes: None,
+        favorite: false,
+        data: ItemDraftData::Card(CardDraft {
+            cardholder: Some("Jane Doe".into()),
+            brand: Some("Visa".into()),
+            number: Some("4111111111111111".into()),
+            exp_month: Some("12".into()),
+            exp_year: Some("2030".into()),
+            cvv: Some("123".into()),
+        }),
+    };
+    let req = draft_to_request(&draft, &user, &HashMap::new()).unwrap();
+    assert_eq!(req.kind, 3);
+    assert!(req.login.is_none());
+    let card = req.card.unwrap();
+    let num_es = EncString::parse(card.number.as_ref().unwrap()).unwrap();
+    let num = String::from_utf8(num_es.decrypt_symmetric(&user).unwrap()).unwrap();
+    assert_eq!(num, "4111111111111111");
+}
+
+#[test]
+fn draft_to_request_identity_maps_to_kind_4() {
+    use bward_bitwarden::adapter::draft_to_request;
+    use bward_bitwarden::crypto::EncString;
+    use bward_core::{IdentityDraft, ItemDraft, ItemDraftData, ItemKind};
+    use std::collections::HashMap;
+
+    let user = fixture_user_key();
+    let draft = ItemDraft {
+        name: "Me".into(),
+        kind: ItemKind::Identity,
+        folder: None,
+        org: None,
+        notes: None,
+        favorite: false,
+        data: ItemDraftData::Identity(IdentityDraft {
+            title: Some("Mr".into()),
+            first_name: Some("John".into()),
+            last_name: Some("Smith".into()),
+            email: Some("john@example.com".into()),
+            phone: None,
+            address: Some("1 Main St".into()),
+        }),
+    };
+    let req = draft_to_request(&draft, &user, &HashMap::new()).unwrap();
+    assert_eq!(req.kind, 4);
+    assert!(req.card.is_none());
+    let id = req.identity.unwrap();
+    let fn_es = EncString::parse(id.first_name.as_ref().unwrap()).unwrap();
+    let first = String::from_utf8(fn_es.decrypt_symmetric(&user).unwrap()).unwrap();
+    assert_eq!(first, "John");
+    let addr_es = EncString::parse(id.address1.as_ref().unwrap()).unwrap();
+    let addr = String::from_utf8(addr_es.decrypt_symmetric(&user).unwrap()).unwrap();
+    assert_eq!(addr, "1 Main St");
+    // phone was None → stays None
+    assert!(id.phone.is_none());
+}
+
+#[test]
 fn org_passes_through_with_plaintext_name() {
     let user = fixture_user_key();
     let mut profile = empty_profile();
