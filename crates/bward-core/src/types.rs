@@ -94,6 +94,47 @@ pub struct VaultItem {
     pub notes: Option<String>,
 }
 
+impl VaultItem {
+    /// Build an editable draft from a decrypted item. Pure, infallible.
+    /// The note body of a Note item lives in `notes` (matching D3's design).
+    pub fn to_draft(&self) -> ItemDraft {
+        let data = match &self.data {
+            VaultItemData::Login(l) => ItemDraftData::Login(LoginDraft {
+                username: l.username.clone(),
+                password: l.password.clone(),
+                totp: l.totp_secret.clone(),
+                uris: l.uris.clone(),
+            }),
+            VaultItemData::Note(_) => ItemDraftData::Note,
+            VaultItemData::Card(c) => ItemDraftData::Card(CardDraft {
+                cardholder: c.cardholder.clone(),
+                brand: c.brand.clone(),
+                number: c.number.clone(),
+                exp_month: c.exp_month.clone(),
+                exp_year: c.exp_year.clone(),
+                cvv: c.cvv.clone(),
+            }),
+            VaultItemData::Identity(i) => ItemDraftData::Identity(IdentityDraft {
+                title: i.title.clone(),
+                first_name: i.first_name.clone(),
+                last_name: i.last_name.clone(),
+                email: i.email.clone(),
+                phone: i.phone.clone(),
+                address: i.address.clone(),
+            }),
+        };
+        ItemDraft {
+            name: self.summary.name.clone(),
+            kind: self.summary.kind,
+            folder: self.summary.folder.clone(),
+            org: self.summary.org.clone(),
+            notes: self.notes.clone(),
+            favorite: self.summary.favorite,
+            data,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VaultItemData {
     Login(LoginItem),
@@ -159,6 +200,62 @@ pub struct IdentityDraft {
 #[cfg(test)]
 mod draft_tests {
     use super::*;
+
+    #[test]
+    fn vault_item_to_draft_login_preserves_fields() {
+        let item = VaultItem {
+            summary: VaultItemSummary {
+                id: ItemId::new("x"),
+                name: "Google".into(),
+                username: Some("me".into()),
+                uri_host: Some("google.com".into()),
+                kind: ItemKind::Login,
+                folder: Some(FolderId("f1".into())),
+                org: None,
+                has_totp: true,
+                favorite: true,
+                deleted: false,
+            },
+            data: VaultItemData::Login(LoginItem {
+                username: Some("me".into()),
+                password: Some("pw".into()),
+                totp_secret: Some("SEED".into()),
+                uris: vec!["https://google.com".into()],
+            }),
+            notes: Some("n".into()),
+        };
+        let d = item.to_draft();
+        assert_eq!(d.name, "Google");
+        assert_eq!(d.kind, ItemKind::Login);
+        assert_eq!(d.folder, Some(FolderId("f1".into())));
+        assert!(d.favorite);
+        assert_eq!(d.notes, Some("n".into()));
+        match d.data {
+            ItemDraftData::Login(l) => {
+                assert_eq!(l.password, Some("pw".into()));
+                assert_eq!(l.totp, Some("SEED".into()));
+                assert_eq!(l.uris, vec!["https://google.com".to_string()]);
+            }
+            _ => panic!("wrong variant"),
+        }
+    }
+
+    #[test]
+    fn vault_item_to_draft_note_uses_notes_field() {
+        let item = VaultItem {
+            summary: VaultItemSummary {
+                id: ItemId::new("x"), name: "Codes".into(), username: None, uri_host: None,
+                kind: ItemKind::Note, folder: None, org: None, has_totp: false,
+                favorite: false, deleted: false,
+            },
+            data: VaultItemData::Note(NoteItem { body: "secret".into() }),
+            notes: Some("secret".into()),
+        };
+        let d = item.to_draft();
+        assert_eq!(d.kind, ItemKind::Note);
+        assert!(matches!(d.data, ItemDraftData::Note));
+        assert_eq!(d.notes, Some("secret".into()));
+    }
 
     #[test]
     fn item_draft_login_serde_roundtrip() {
