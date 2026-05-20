@@ -195,6 +195,11 @@ impl Backend for BitwardenBackend {
         password: &str,
         server: &str,
     ) -> CoreResult<LoginOutcome> {
+        // Normalize the email before any use: it is the prelogin lookup key, the
+        // token-grant username, and the KDF salt. A stray leading/trailing space
+        // (e.g. pasted into the setup form) makes the server return generic
+        // defaults and reject the correct password as "invalid master password".
+        let email = email.trim();
         self.email = email.to_string();
         // Rebuild the API client to target the real server. The client may have
         // been constructed with a placeholder (config-less first run); the

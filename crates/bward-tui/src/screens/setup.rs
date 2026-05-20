@@ -66,9 +66,12 @@ pub fn handle_key(state: &mut SetupState, key: KeyEvent) -> SetupAction {
                         state.error = Some("server is required".into());
                         SetupAction::None
                     } else {
+                        // Trim both: a pasted email/server commonly carries
+                        // surrounding whitespace, which makes the server reject
+                        // the (otherwise correct) account as "invalid".
                         SetupAction::Submit {
-                            server: state.server.value().to_string(),
-                            email: state.email.value().to_string(),
+                            server: state.server.value().trim().to_string(),
+                            email: state.email.value().trim().to_string(),
                         }
                     }
                 }
@@ -157,6 +160,24 @@ mod tests {
         let mut s = SetupState::default();
         s.focus = Field::Email;
         for c in "me@x.com".chars() {
+            handle_key(&mut s, k(KeyCode::Char(c)));
+        }
+        let act = handle_key(&mut s, k(KeyCode::Enter));
+        assert_eq!(
+            act,
+            SetupAction::Submit {
+                server: "https://vault.bitwarden.com".to_string(),
+                email: "me@x.com".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn submit_trims_surrounding_whitespace_from_email_and_server() {
+        let mut s = SetupState::default();
+        // Simulate a pasted email with leading/trailing spaces.
+        s.focus = Field::Email;
+        for c in "  me@x.com  ".chars() {
             handle_key(&mut s, k(KeyCode::Char(c)));
         }
         let act = handle_key(&mut s, k(KeyCode::Enter));

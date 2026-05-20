@@ -15,7 +15,8 @@ the fixture. Choose either method:
 3. Find the request to `/api/sync` and inspect the response. Copy the
    ciphertext (type 2 string starting with `2.`) for a known
    item, and remember what the plaintext should be.
-4. From devtools, also capture the response to `/api/accounts/prelogin` —
+4. From devtools, also capture the response to `/accounts/prelogin` (served by
+   the identity host, e.g. `identity.bitwarden.com/accounts/prelogin`) —
    that gives you `kdf` type and `kdfIterations` (and Argon2 params if used).
 5. Compose `bitwarden.json` per the schema below.
 

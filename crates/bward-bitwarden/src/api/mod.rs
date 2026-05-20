@@ -108,8 +108,13 @@ mod tests {
     fn official_cloud_uses_dedicated_subdomains() {
         let c = ApiClient::new("https://vault.bitwarden.com", "uuid".into()).unwrap();
         assert_eq!(
-            c.api_url("/accounts/prelogin").unwrap().as_str(),
-            "https://api.bitwarden.com/accounts/prelogin"
+            c.api_url("/sync").unwrap().as_str(),
+            "https://api.bitwarden.com/sync"
+        );
+        // prelogin and connect/token both live on the identity service.
+        assert_eq!(
+            c.identity_url("/accounts/prelogin").unwrap().as_str(),
+            "https://identity.bitwarden.com/accounts/prelogin"
         );
         assert_eq!(
             c.identity_url("/connect/token").unwrap().as_str(),

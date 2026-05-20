@@ -27,7 +27,7 @@ async fn login_then_mfa_then_sync_against_wiremock() {
 
     // prelogin — PBKDF2 with low iterations for fast test.
     Mock::given(method("POST"))
-        .and(path("/api/accounts/prelogin"))
+        .and(path("/identity/accounts/prelogin"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({ "kdf": 0, "kdfIterations": 100 })),
         )

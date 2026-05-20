@@ -9,7 +9,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 async fn prelogin_pbkdf2_account_returns_iterations() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/accounts/prelogin"))
+        .and(path("/identity/accounts/prelogin"))
         .and(body_json_string(r#"{"email":"me@example.com"}"#))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "kdf": 0,
@@ -31,11 +31,12 @@ async fn prelogin_pbkdf2_account_returns_iterations() {
 async fn prelogin_argon2id_account_returns_full_params() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/accounts/prelogin"))
+        .and(path("/identity/accounts/prelogin"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "kdf": 1,
             "kdfIterations": 3,
-            "kdfMemory": 65536,
+            // Bitwarden reports memory in MiB (64 = the default).
+            "kdfMemory": 64,
             "kdfParallelism": 4
         })))
         .mount(&server)
@@ -44,6 +45,7 @@ async fn prelogin_argon2id_account_returns_full_params() {
     let client = ApiClient::new(&server.uri(), "dev-uuid".into()).unwrap();
     let pl = client.prelogin("me@example.com").await.unwrap();
     let kdf = pl.to_kdf_params().unwrap();
+    // 64 MiB must be converted to 65536 KiB for argon2's Params.
     assert!(matches!(
         kdf,
         KdfParams::Argon2id {
@@ -58,7 +60,7 @@ async fn prelogin_argon2id_account_returns_full_params() {
 async fn prelogin_argon2id_missing_memory_errors() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/accounts/prelogin"))
+        .and(path("/identity/accounts/prelogin"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "kdf": 1,
             "kdfIterations": 3
@@ -76,7 +78,7 @@ async fn prelogin_argon2id_missing_memory_errors() {
 async fn prelogin_server_5xx_returns_http_error() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/accounts/prelogin"))
+        .and(path("/identity/accounts/prelogin"))
         .respond_with(ResponseTemplate::new(503).set_body_string("nope"))
         .mount(&server)
         .await;

@@ -1,4 +1,8 @@
-//! POST /api/accounts/prelogin.
+//! POST /accounts/prelogin (identity base).
+//!
+//! Bitwarden serves prelogin on the identity service, not the API service:
+//! `identity.bitwarden.com/accounts/prelogin` for cloud, `/identity/accounts/prelogin`
+//! self-hosted. Routing it to the API base 404s.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +33,10 @@ impl PreloginResponse {
                 iterations: self.kdf_iterations,
             }),
             1 => {
-                let memory_kib = self.kdf_memory.ok_or_else(|| {
+                // Bitwarden reports kdfMemory in MiB; argon2's Params wants KiB.
+                // Skipping this ×1024 conversion derives a wrong key for every
+                // Argon2id account, so the server rejects the correct password.
+                let memory_mib = self.kdf_memory.ok_or_else(|| {
                     ApiError::BadResponseContent("missing kdfMemory for Argon2id".into())
                 })?;
                 let parallelism = self.kdf_parallelism.ok_or_else(|| {
@@ -37,7 +44,7 @@ impl PreloginResponse {
                 })?;
                 Ok(KdfParams::Argon2id {
                     iterations: self.kdf_iterations,
-                    memory_kib,
+                    memory_kib: memory_mib.saturating_mul(1024),
                     parallelism,
                 })
             }
@@ -50,7 +57,7 @@ impl PreloginResponse {
 
 impl ApiClient {
     pub async fn prelogin(&self, email: &str) -> Result<PreloginResponse, ApiError> {
-        let url = self.api_url("/accounts/prelogin")?;
+        let url = self.identity_url("/accounts/prelogin")?;
         let resp = self
             .http
             .post(url)

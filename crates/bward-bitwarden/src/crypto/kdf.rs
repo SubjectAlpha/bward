@@ -28,14 +28,19 @@ pub enum KdfParams {
 
 /// Derive the 32-byte master key from password + email using the account's KDF.
 ///
-/// PBKDF2: HMAC-SHA256, salt = email.lower().as_bytes().
-/// Argon2id: salt = SHA-256(email.lower()) (32 bytes — Bitwarden's convention).
+/// The email is the KDF salt; Bitwarden normalizes it by trimming surrounding
+/// whitespace and lowercasing before use. Skipping the trim derives a different
+/// key when the email has a stray leading/trailing space or newline, so login
+/// fails with "invalid password" even when the password is correct.
+///
+/// PBKDF2: HMAC-SHA256, salt = email.trim().lower().as_bytes().
+/// Argon2id: salt = SHA-256(email.trim().lower()) (32 bytes — Bitwarden's convention).
 pub fn derive_master_key(
     password: &str,
     email: &str,
     kdf: &KdfParams,
 ) -> Result<MasterKey, CryptoError> {
-    let email_lower = email.to_lowercase();
+    let email_lower = email.trim().to_lowercase();
     let mut out = [0u8; 32];
 
     match kdf {
