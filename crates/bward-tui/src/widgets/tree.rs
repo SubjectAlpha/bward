@@ -15,6 +15,7 @@ pub enum NodeKind {
     Vault,
     Org(OrgId),
     Folder(FolderId, Option<OrgId>),
+    Trash,
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +34,7 @@ pub enum ItemFilter {
     Vault,
     Org(OrgId),
     Folder(FolderId),
+    Trash,
 }
 
 #[derive(Debug)]
@@ -73,9 +75,7 @@ impl TreeWidget {
         });
         expanded.insert(vault_id.clone());
 
-        let personal_folders: Vec<&Folder> = folders.iter()
-            .filter(|f| f.org.is_none())
-            .collect();
+        let personal_folders: Vec<&Folder> = folders.iter().filter(|f| f.org.is_none()).collect();
         for f in &personal_folders {
             nodes.push(TreeNode {
                 id: format!("folder:{}", f.id.0),
@@ -104,7 +104,8 @@ impl TreeWidget {
             });
             expanded.insert(oid.clone());
 
-            let org_folders: Vec<&Folder> = folders.iter()
+            let org_folders: Vec<&Folder> = folders
+                .iter()
                 .filter(|f| f.org.as_ref() == Some(&org.id))
                 .collect();
             for f in &org_folders {
@@ -124,14 +125,29 @@ impl TreeWidget {
             }
         }
 
-        Self { nodes, expanded, selected: 0 }
+        nodes.push(TreeNode {
+            id: "trash".into(),
+            label: "Trash".into(),
+            kind: NodeKind::Trash,
+            depth: 0,
+            parent: None,
+            has_children: false,
+        });
+
+        Self {
+            nodes,
+            expanded,
+            selected: 0,
+        }
     }
 
     fn visible_indices(&self) -> Vec<usize> {
         let mut out = Vec::with_capacity(self.nodes.len());
         for (i, n) in self.nodes.iter().enumerate() {
             if let Some(parent_id) = &n.parent {
-                if !self.expanded.contains(parent_id) { continue; }
+                if !self.expanded.contains(parent_id) {
+                    continue;
+                }
             }
             out.push(i);
         }
@@ -140,7 +156,9 @@ impl TreeWidget {
 
     pub fn handle_key(&mut self, key: KeyEvent) -> TreeAction {
         let visible = self.visible_indices();
-        if visible.is_empty() { return TreeAction::None; }
+        if visible.is_empty() {
+            return TreeAction::None;
+        }
         match key.code {
             KeyCode::Char('j') | KeyCode::Down => {
                 if self.selected + 1 < visible.len() {
@@ -192,26 +210,45 @@ impl TreeWidget {
 
     pub fn item_filter(&self) -> ItemFilter {
         let visible = self.visible_indices();
-        if visible.is_empty() { return ItemFilter::All; }
+        if visible.is_empty() {
+            return ItemFilter::All;
+        }
         let node = &self.nodes[visible[self.selected]];
         match &node.kind {
             NodeKind::All => ItemFilter::All,
             NodeKind::Vault => ItemFilter::Vault,
             NodeKind::Org(id) => ItemFilter::Org(id.clone()),
             NodeKind::Folder(id, _) => ItemFilter::Folder(id.clone()),
+            NodeKind::Trash => ItemFilter::Trash,
+        }
+    }
+
+    /// Update the Trash node's label with a count (or plain "Trash" when 0).
+    pub fn set_trash_count(&mut self, n: usize) {
+        if let Some(node) = self.nodes.iter_mut().find(|n| n.kind == NodeKind::Trash) {
+            node.label = if n == 0 { "Trash".into() } else { format!("Trash ({n})") };
         }
     }
 
     pub fn render(&self, f: &mut Frame<'_>, area: Rect, focused: bool) {
         let visible = self.visible_indices();
-        let items: Vec<ListItem> = visible.iter().map(|&i| {
-            let n = &self.nodes[i];
-            let prefix = if n.has_children {
-                if self.expanded.contains(&n.id) { "▾ " } else { "▸ " }
-            } else { "  " };
-            let indent = "  ".repeat(n.depth);
-            ListItem::new(format!("{indent}{prefix}{}", n.label))
-        }).collect();
+        let items: Vec<ListItem> = visible
+            .iter()
+            .map(|&i| {
+                let n = &self.nodes[i];
+                let prefix = if n.has_children {
+                    if self.expanded.contains(&n.id) {
+                        "▾ "
+                    } else {
+                        "▸ "
+                    }
+                } else {
+                    "  "
+                };
+                let indent = "  ".repeat(n.depth);
+                ListItem::new(format!("{indent}{prefix}{}", n.label))
+            })
+            .collect();
 
         let title = if focused { "Tree*" } else { "Tree" };
         let list = List::new(items)
@@ -237,7 +274,10 @@ mod tests {
     }
 
     fn org(id: &str, name: &str) -> Organization {
-        Organization { id: OrgId(id.into()), name: name.into() }
+        Organization {
+            id: OrgId(id.into()),
+            name: name.into(),
+        }
     }
 
     #[test]
@@ -251,7 +291,10 @@ mod tests {
     fn personal_folders_under_vault() {
         let folders = vec![folder("f1", "Email", None), folder("f2", "Social", None)];
         let t = TreeWidget::from_data(&folders, &[]);
-        let f1 = t.nodes.iter().find(|n| matches!(&n.kind, NodeKind::Folder(id, _) if id.0 == "f1"))
+        let f1 = t
+            .nodes
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Folder(id, _) if id.0 == "f1"))
             .unwrap();
         assert_eq!(f1.parent.as_deref(), Some("vault"));
     }
@@ -261,7 +304,10 @@ mod tests {
         let folders = vec![folder("f1", "Shared", Some("o1"))];
         let orgs = vec![org("o1", "Acme")];
         let t = TreeWidget::from_data(&folders, &orgs);
-        let f1 = t.nodes.iter().find(|n| matches!(&n.kind, NodeKind::Folder(id, _) if id.0 == "f1"))
+        let f1 = t
+            .nodes
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Folder(id, _) if id.0 == "f1"))
             .unwrap();
         assert_eq!(f1.parent.as_deref(), Some("org:o1"));
     }
@@ -275,7 +321,10 @@ mod tests {
     #[test]
     fn item_filter_for_vault_node() {
         let mut t = TreeWidget::from_data(&[], &[]);
-        t.handle_key(KeyEvent::new(KeyCode::Char('j'), crossterm::event::KeyModifiers::NONE));
+        t.handle_key(KeyEvent::new(
+            KeyCode::Char('j'),
+            crossterm::event::KeyModifiers::NONE,
+        ));
         assert_eq!(t.item_filter(), ItemFilter::Vault);
     }
 
@@ -283,10 +332,36 @@ mod tests {
     fn collapse_then_left_moves_to_parent() {
         let folders = vec![folder("f1", "Email", None)];
         let mut t = TreeWidget::from_data(&folders, &[]);
-        t.handle_key(KeyEvent::new(KeyCode::Char('j'), crossterm::event::KeyModifiers::NONE));
-        t.handle_key(KeyEvent::new(KeyCode::Char('j'), crossterm::event::KeyModifiers::NONE));
+        t.handle_key(KeyEvent::new(
+            KeyCode::Char('j'),
+            crossterm::event::KeyModifiers::NONE,
+        ));
+        t.handle_key(KeyEvent::new(
+            KeyCode::Char('j'),
+            crossterm::event::KeyModifiers::NONE,
+        ));
         assert!(matches!(t.item_filter(), ItemFilter::Folder(_)));
-        t.handle_key(KeyEvent::new(KeyCode::Char('h'), crossterm::event::KeyModifiers::NONE));
+        t.handle_key(KeyEvent::new(
+            KeyCode::Char('h'),
+            crossterm::event::KeyModifiers::NONE,
+        ));
         assert_eq!(t.item_filter(), ItemFilter::Vault);
+    }
+
+    #[test]
+    fn trash_node_present_and_filters_to_trash() {
+        let mut t = TreeWidget::from_data(&[], &[]);
+        let visible = t.visible_indices().len();
+        for _ in 0..visible { t.handle_key(KeyEvent::new(KeyCode::Char('j'), crossterm::event::KeyModifiers::NONE)); }
+        assert_eq!(t.item_filter(), ItemFilter::Trash);
+    }
+
+    #[test]
+    fn set_trash_count_updates_label() {
+        let mut t = TreeWidget::from_data(&[], &[]);
+        t.set_trash_count(3);
+        assert!(t.nodes.iter().any(|n| n.kind == NodeKind::Trash && n.label.contains('3')));
+        t.set_trash_count(0);
+        assert!(t.nodes.iter().any(|n| n.kind == NodeKind::Trash && n.label == "Trash"));
     }
 }

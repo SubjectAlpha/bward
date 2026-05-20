@@ -19,7 +19,11 @@ pub enum Screen {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pane { Tree, List, Search }
+pub enum Pane {
+    Tree,
+    List,
+    Search,
+}
 
 #[derive(Debug)]
 pub struct MainState {
@@ -54,7 +58,9 @@ impl MainState {
     /// Items matching the current tree filter and search query (alphabetical).
     pub fn filtered(&self) -> Vec<&VaultItemSummary> {
         let filter = self.tree.item_filter();
-        let mut matches: Vec<&VaultItemSummary> = self.all_items.iter()
+        let mut matches: Vec<&VaultItemSummary> = self
+            .all_items
+            .iter()
             .filter(|i| pass_tree_filter(i, &filter))
             .filter(|i| pass_search(i, &self.search))
             .collect();
@@ -67,17 +73,23 @@ impl MainState {
     }
 
     pub fn move_up(&mut self) {
-        if self.list_selected > 0 { self.list_selected -= 1; }
+        if self.list_selected > 0 {
+            self.list_selected -= 1;
+        }
     }
 
     pub fn move_down(&mut self) {
         let n = self.filtered().len();
-        if self.list_selected + 1 < n { self.list_selected += 1; }
+        if self.list_selected + 1 < n {
+            self.list_selected += 1;
+        }
     }
 
     pub fn clear_expired_toast(&mut self) {
         if let Some(t) = &self.toast {
-            if t.is_expired() { self.toast = None; }
+            if t.is_expired() {
+                self.toast = None;
+            }
         }
     }
 
@@ -96,24 +108,47 @@ fn pass_tree_filter(item: &VaultItemSummary, filter: &ItemFilter) -> bool {
         ItemFilter::Vault => item.org.is_none(),
         ItemFilter::Org(id) => item.org.as_ref() == Some(id),
         ItemFilter::Folder(id) => item.folder.as_ref() == Some(id),
+        ItemFilter::Trash => false,
     }
 }
 
 fn pass_search(item: &VaultItemSummary, query: &str) -> bool {
-    if query.is_empty() { return true; }
+    if query.is_empty() {
+        return true;
+    }
     let q = query.to_lowercase();
     item.name.to_lowercase().contains(&q)
-        || item.username.as_deref().map(|s| s.to_lowercase().contains(&q)).unwrap_or(false)
-        || item.uri_host.as_deref().map(|s| s.to_lowercase().contains(&q)).unwrap_or(false)
+        || item
+            .username
+            .as_deref()
+            .map(|s| s.to_lowercase().contains(&q))
+            .unwrap_or(false)
+        || item
+            .uri_host
+            .as_deref()
+            .map(|s| s.to_lowercase().contains(&q))
+            .unwrap_or(false)
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum SearchAction { None, Filter, Done }
+pub enum SearchAction {
+    None,
+    Filter,
+    Done,
+}
 
 pub fn handle_search_key(state: &mut MainState, key: KeyEvent) -> SearchAction {
     match key.code {
-        KeyCode::Esc => { state.search.clear(); state.search_cursor = 0; state.focus = Pane::List; SearchAction::Done }
-        KeyCode::Enter => { state.focus = Pane::List; SearchAction::Done }
+        KeyCode::Esc => {
+            state.search.clear();
+            state.search_cursor = 0;
+            state.focus = Pane::List;
+            SearchAction::Done
+        }
+        KeyCode::Enter => {
+            state.focus = Pane::List;
+            SearchAction::Done
+        }
         KeyCode::Char(c) => {
             state.search.insert(state.search_cursor, c);
             state.search_cursor += c.len_utf8();
@@ -123,10 +158,15 @@ pub fn handle_search_key(state: &mut MainState, key: KeyEvent) -> SearchAction {
         }
         KeyCode::Backspace => {
             if state.search_cursor > 0 {
-                let prev = state.search[..state.search_cursor].chars().last()
-                    .map(|c| c.len_utf8()).unwrap_or(0);
+                let prev = state.search[..state.search_cursor]
+                    .chars()
+                    .last()
+                    .map(|c| c.len_utf8())
+                    .unwrap_or(0);
                 state.search_cursor -= prev;
-                state.search.replace_range(state.search_cursor..state.search_cursor + prev, "");
+                state
+                    .search
+                    .replace_range(state.search_cursor..state.search_cursor + prev, "");
                 state.list_selected = 0;
                 state.detail = DetailState::default();
             }
@@ -145,7 +185,8 @@ mod tests {
         VaultItemSummary {
             id: ItemId::new(id),
             name: name.into(),
-            username: None, uri_host: None,
+            username: None,
+            uri_host: None,
             kind: ItemKind::Login,
             folder: None,
             org: org.map(|o| bward_core::OrgId(o.into())),
@@ -157,7 +198,11 @@ mod tests {
 
     #[test]
     fn search_filters_by_name_substring_case_insensitive() {
-        let items = vec![fake("1", "Google", None), fake("2", "github", None), fake("3", "Other", None)];
+        let items = vec![
+            fake("1", "Google", None),
+            fake("2", "github", None),
+            fake("3", "Other", None),
+        ];
         let mut s = MainState::new(items, TreeWidget::from_data(&[], &[]));
         s.search = "git".into();
         let r = s.filtered();
@@ -167,7 +212,11 @@ mod tests {
 
     #[test]
     fn alphabetical_sort_by_name() {
-        let items = vec![fake("1", "Zoo", None), fake("2", "Apple", None), fake("3", "mango", None)];
+        let items = vec![
+            fake("1", "Zoo", None),
+            fake("2", "Apple", None),
+            fake("3", "mango", None),
+        ];
         let s = MainState::new(items, TreeWidget::from_data(&[], &[]));
         let r = s.filtered();
         assert_eq!(r[0].name, "Apple");
