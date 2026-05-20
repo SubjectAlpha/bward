@@ -25,21 +25,25 @@ pub fn render(f: &mut Frame<'_>, state: &MainState) {
         .split(inner);
 
     // Search row.
-    let prompt = if state.focus == Pane::Search { "/: " } else { " /  " };
+    let prompt = if state.focus == Pane::Search {
+        "/: "
+    } else {
+        " /  "
+    };
     let cursor = if state.focus == Pane::Search { "_" } else { "" };
     f.render_widget(
-        Paragraph::new(format!("{prompt}{}{cursor}    [{} matches]",
-            state.search, state.filtered().len())),
+        Paragraph::new(format!(
+            "{prompt}{}{cursor}    [{} matches]",
+            state.search,
+            state.filtered().len()
+        )),
         rows[0],
     );
 
     // Body: tree | (list / detail stacked).
     let cols = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Length(24),
-            Constraint::Min(1),
-        ])
+        .constraints([Constraint::Length(24), Constraint::Min(1)])
         .split(rows[1]);
 
     state.tree.render(f, cols[0], state.focus == Pane::Tree);
@@ -50,11 +54,23 @@ pub fn render(f: &mut Frame<'_>, state: &MainState) {
         .split(cols[1]);
 
     let filtered = state.filtered();
-    let items: Vec<ListItem> = filtered.iter().map(|s| {
-        let user = s.username.as_deref().unwrap_or("");
-        ListItem::new(format!("{:<32} {:<24} {}", s.name, user, s.uri_host.as_deref().unwrap_or("")))
-    }).collect();
-    let list_title = if state.focus == Pane::List { "Items*" } else { "Items" };
+    let items: Vec<ListItem> = filtered
+        .iter()
+        .map(|s| {
+            let user = s.username.as_deref().unwrap_or("");
+            ListItem::new(format!(
+                "{:<32} {:<24} {}",
+                s.name,
+                user,
+                s.uri_host.as_deref().unwrap_or("")
+            ))
+        })
+        .collect();
+    let list_title = if state.focus == Pane::List {
+        "Items*"
+    } else {
+        "Items"
+    };
     let list = List::new(items)
         .block(Block::default().borders(Borders::ALL).title(list_title))
         .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
@@ -69,7 +85,7 @@ pub fn render(f: &mut Frame<'_>, state: &MainState) {
 
     let hint = match state.focus {
         Pane::Tree => "j/k:nav  Space:expand  Tab:next  q:quit",
-        Pane::List => "j/k:nav  /:search  u:user  p:pass  t:totp  Space:reveal  q:quit",
+        Pane::List => "j/k:nav  /:search  a:add  E:edit  D:del  R:restore  p:pass  t:totp  q:quit",
         Pane::Search => "Esc:clear  Enter:done  type to filter",
     };
     f.render_widget(Paragraph::new(hint), rows[3]);
