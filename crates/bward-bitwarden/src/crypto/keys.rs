@@ -11,6 +11,12 @@ use crate::crypto::error::CryptoError;
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct MasterKey(pub(crate) [u8; 32]);
 
+impl std::fmt::Debug for MasterKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MasterKey(***)")
+    }
+}
+
 impl MasterKey {
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
@@ -25,6 +31,12 @@ impl MasterKey {
 pub struct StretchedKey {
     pub enc: EncKey,
     pub mac: MacKey,
+}
+
+impl std::fmt::Debug for StretchedKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StretchedKey(***)")
+    }
 }
 
 /// AES-256 encryption key (32 bytes).
@@ -66,10 +78,16 @@ impl MacKey {
 }
 
 /// Organization key — same shape as `StretchedKey` but for org-scoped vaults.
-#[derive(Clone, Debug, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct OrgKey {
     pub enc: EncKey,
     pub mac: MacKey,
+}
+
+impl std::fmt::Debug for OrgKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OrgKey(***)")
+    }
 }
 
 impl OrgKey {
@@ -107,6 +125,36 @@ impl StretchedKey {
 }
 
 #[cfg(test)]
+mod redaction_tests {
+    use super::*;
+
+    #[test]
+    fn master_key_debug_is_redacted() {
+        let k = MasterKey::from_bytes([7u8; 32]);
+        let s = format!("{k:?}");
+        assert!(!s.contains('7'), "debug leaked key bytes: {s}");
+        assert!(s.contains("***") || s.contains("redacted"));
+    }
+
+    #[test]
+    fn stretched_key_debug_is_redacted() {
+        let k = StretchedKey::new(EncKey::from_bytes([1u8; 32]), MacKey::from_bytes([2u8; 32]));
+        let s = format!("{k:?}");
+        assert!(!s.contains('1') && !s.contains('2'), "debug leaked key bytes: {s}");
+        assert!(s.contains("***") || s.contains("redacted"));
+    }
+
+    #[test]
+    fn org_key_debug_is_redacted() {
+        let buf = [3u8; 64];
+        let k = OrgKey::from_64(buf);
+        let s = format!("{k:?}");
+        assert!(!s.contains('3'), "debug leaked key bytes: {s}");
+        assert!(s.contains("***") || s.contains("redacted"));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -119,12 +167,8 @@ mod tests {
     #[test]
     fn org_key_split_at_32_byte_boundary() {
         let mut buf = [0u8; 64];
-        for i in 0..32 {
-            buf[i] = 0xAA;
-        }
-        for i in 32..64 {
-            buf[i] = 0xBB;
-        }
+        buf[..32].fill(0xAA);
+        buf[32..].fill(0xBB);
         let ok = OrgKey::from_64(buf);
         assert_eq!(ok.enc.as_bytes(), &[0xAAu8; 32]);
         assert_eq!(ok.mac.as_bytes(), &[0xBBu8; 32]);

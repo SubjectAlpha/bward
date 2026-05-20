@@ -51,12 +51,23 @@ impl MfaProvider {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AuthTokens {
     pub access_token: String,
     pub refresh_token: String,
     pub expires_at_unix: u64,
     pub trust_device_token: Option<String>,
+}
+
+impl std::fmt::Debug for AuthTokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthTokens")
+            .field("access_token", &"***")
+            .field("refresh_token", &"***")
+            .field("expires_at_unix", &self.expires_at_unix)
+            .field("trust_device_token", &self.trust_device_token.as_ref().map(|_| "***"))
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone)]
