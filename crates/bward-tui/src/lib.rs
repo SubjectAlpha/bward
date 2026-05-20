@@ -12,20 +12,26 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use bward_clipboard::{Clipboard, Targets};
-use bward_ipc::{read_message, write_message, Field, Request, Response};
-use crossterm::event::{Event, EventStream};
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen};
+use bward_ipc::{Field, Request, Response, read_message, write_message};
 use crossterm::ExecutableCommand;
-use ratatui::backend::CrosstermBackend;
+use crossterm::event::{Event, EventStream};
+use crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
 use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 use tokio::net::UnixStream;
 use tokio_stream::StreamExt as _;
 
-use crate::app::{handle_search_key, MainState, Pane, Screen};
-use crate::screens::{agent_died, login, main as main_screen, mfa, setup, unlock};
-use crate::widgets::{DetailState, FieldKey, Toast, TotpDisplay, TreeAction, TreeWidget};
+use crate::app::{MainState, Pane, Screen, handle_search_key};
+use crate::screens::{agent_died, kind_picker, login, main as main_screen, mfa, setup, unlock};
+use crate::widgets::{DetailState, FieldKey, FormAction, FormState, ItemFilter, Toast, TotpDisplay, TreeAction, TreeWidget};
 
-pub async fn run_tui(socket_path: PathBuf, mock: bool, mut clipboard: Box<dyn Clipboard>) -> Result<()> {
+pub async fn run_tui(
+    socket_path: PathBuf,
+    mock: bool,
+    mut clipboard: Box<dyn Clipboard>,
+) -> Result<()> {
     let mut stream = UnixStream::connect(&socket_path).await?;
     let screen = decide_initial_screen(&mut stream).await?;
 
@@ -34,8 +40,16 @@ pub async fn run_tui(socket_path: PathBuf, mock: bool, mut clipboard: Box<dyn Cl
     stdout.execute(EnterAlternateScreen)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
     let mut events = EventStream::new();
-    let result = drive(&mut terminal, &mut events, screen, &mut stream, clipboard.as_mut(),
-                       socket_path.clone(), mock).await;
+    let result = drive(
+        &mut terminal,
+        &mut events,
+        screen,
+        &mut stream,
+        clipboard.as_mut(),
+        socket_path.clone(),
+        mock,
+    )
+    .await;
 
     disable_raw_mode()?;
     terminal.backend_mut().execute(LeaveAlternateScreen)?;
@@ -57,11 +71,15 @@ async fn decide_initial_screen(stream: &mut UnixStream) -> Result<Screen> {
             write_message(stream, &Request::NeedsSetup).await?;
             let setup_resp = read_message::<_, Response>(stream).await?;
             let (needs_setup, email) = match setup_resp {
-                Response::Setup { needs_setup, email, .. } => (needs_setup, email),
+                Response::Setup {
+                    needs_setup, email, ..
+                } => (needs_setup, email),
                 Response::Error(e) => anyhow::bail!("agent: {e}"),
                 other => anyhow::bail!("unexpected Setup response: {other:?}"),
             };
-            if needs_setup { return Ok(Screen::Setup(setup::SetupState::default())); }
+            if needs_setup {
+                return Ok(Screen::Setup(setup::SetupState::default()));
+            }
             write_message(stream, &Request::HasCachedVault).await?;
             let has_cache = match read_message::<_, Response>(stream).await? {
                 Response::HasCachedVault(v) => v,
@@ -71,19 +89,15 @@ async fn decide_initial_screen(stream: &mut UnixStream) -> Result<Screen> {
             if has_cache {
                 Ok(Screen::Unlock(unlock::UnlockState::new()))
             } else {
-                Ok(Screen::Login(login::LoginState::new(email.unwrap_or_default())))
+                Ok(Screen::Login(login::LoginState::new(
+                    email.unwrap_or_default(),
+                )))
             }
         }
     }
 }
 
-async fn load_main(stream: &mut UnixStream) -> Result<MainState> {
-    write_message(stream, &Request::ListItems).await?;
-    let items = match read_message::<_, Response>(stream).await? {
-        Response::Items(v) => v,
-        Response::Error(e) => anyhow::bail!("agent: {e}"),
-        other => anyhow::bail!("unexpected ListItems response: {other:?}"),
-    };
+async fn fetch_tree_data(stream: &mut UnixStream) -> Result<(Vec<bward_core::Folder>, Vec<bward_core::Organization>)> {
     write_message(stream, &Request::ListFolders).await?;
     let folders = match read_message::<_, Response>(stream).await? {
         Response::Folders(v) => v,
@@ -96,7 +110,20 @@ async fn load_main(stream: &mut UnixStream) -> Result<MainState> {
         Response::Error(e) => anyhow::bail!("agent: {e}"),
         other => anyhow::bail!("unexpected ListOrganizations response: {other:?}"),
     };
-    let tree = TreeWidget::from_data(&folders, &orgs);
+    Ok((folders, orgs))
+}
+
+async fn load_main(stream: &mut UnixStream) -> Result<MainState> {
+    write_message(stream, &Request::ListItems).await?;
+    let items = match read_message::<_, Response>(stream).await? {
+        Response::Items(v) => v,
+        Response::Error(e) => anyhow::bail!("agent: {e}"),
+        other => anyhow::bail!("unexpected ListItems response: {other:?}"),
+    };
+    let (folders, orgs) = fetch_tree_data(stream).await?;
+    let mut tree = TreeWidget::from_data(&folders, &orgs);
+    let trash = items.iter().filter(|i| i.deleted).count();
+    tree.set_trash_count(trash);
     Ok(MainState::new(items, tree))
 }
 
@@ -109,7 +136,8 @@ async fn drive<B>(
     socket: PathBuf,
     mock: bool,
 ) -> Result<()>
-where B: ratatui::backend::Backend,
+where
+    B: ratatui::backend::Backend,
 {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
@@ -164,6 +192,8 @@ where B: ratatui::backend::Backend,
                     Screen::Unlock(s)     => handle_unlock(s, key, stream).await,
                     Screen::Main(s)       => handle_main(s, key, stream, clipboard).await,
                     Screen::AgentDied(s)  => handle_agent_died(s, key, &socket, mock, stream).await,
+                    Screen::KindPicker(s) => handle_kind_picker(s, key, stream).await,
+                    Screen::Form(s)       => handle_form(s, key, stream).await,
                 };
                 match next {
                     Ok(Transition::Stay)            => {}
@@ -186,32 +216,45 @@ where B: ratatui::backend::Backend,
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn is_broken_pipe(e: &anyhow::Error) -> bool {
     e.chain().any(|cause| {
         if let Some(io_err) = cause.downcast_ref::<std::io::Error>() {
-            matches!(io_err.kind(),
+            matches!(
+                io_err.kind(),
                 std::io::ErrorKind::BrokenPipe
-                | std::io::ErrorKind::ConnectionReset
-                | std::io::ErrorKind::UnexpectedEof)
-        } else { false }
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::UnexpectedEof
+            )
+        } else {
+            false
+        }
     })
 }
 
 fn render_screen(f: &mut ratatui::prelude::Frame<'_>, screen: &Screen) {
     match screen {
-        Screen::Setup(s)     => setup::render(f, s),
-        Screen::Login(s)     => login::render(f, s),
-        Screen::Mfa(s)       => mfa::render(f, s),
-        Screen::Unlock(s)    => unlock::render(f, s),
-        Screen::Main(s)      => main_screen::render(f, s),
+        Screen::Setup(s) => setup::render(f, s),
+        Screen::Login(s) => login::render(f, s),
+        Screen::Mfa(s) => mfa::render(f, s),
+        Screen::Unlock(s) => unlock::render(f, s),
+        Screen::Main(s) => main_screen::render(f, s),
         Screen::AgentDied(s) => agent_died::render(f, s),
+        Screen::KindPicker(s) => kind_picker::render(f, s),
+        Screen::Form(s) => { let area = f.area(); crate::widgets::form::render(f, area, s); }
     }
 }
 
-enum Transition { Stay, Goto(Screen), Quit }
+enum Transition {
+    Stay,
+    Goto(Screen),
+    Quit,
+}
 
 async fn handle_setup(
     state: &mut setup::SetupState,
@@ -222,10 +265,22 @@ async fn handle_setup(
         setup::SetupAction::None => Ok(Transition::Stay),
         setup::SetupAction::Abort => Ok(Transition::Quit),
         setup::SetupAction::Submit { server, email } => {
-            write_message(stream, &Request::SetupConfig { server, email: email.clone() }).await?;
+            write_message(
+                stream,
+                &Request::SetupConfig {
+                    server,
+                    email: email.clone(),
+                },
+            )
+            .await?;
             match read_message::<_, Response>(stream).await? {
-                Response::Ok => Ok(Transition::Goto(Screen::Login(login::LoginState::new(email)))),
-                Response::Error(e) => { state.error = Some(e); Ok(Transition::Stay) }
+                Response::Ok => Ok(Transition::Goto(Screen::Login(login::LoginState::new(
+                    email,
+                )))),
+                Response::Error(e) => {
+                    state.error = Some(e);
+                    Ok(Transition::Stay)
+                }
                 other => anyhow::bail!("unexpected SetupConfig response: {other:?}"),
             }
         }
@@ -241,11 +296,15 @@ async fn handle_login(
         login::LoginAction::None => Ok(Transition::Stay),
         login::LoginAction::Abort => Ok(Transition::Quit),
         login::LoginAction::Submit { password } => {
-            write_message(stream, &Request::Login {
-                email: state.email.clone(),
-                server: String::new(),
-                password,
-            }).await?;
+            write_message(
+                stream,
+                &Request::Login {
+                    email: state.email.clone(),
+                    server: String::new(),
+                    password,
+                },
+            )
+            .await?;
             match read_message::<_, Response>(stream).await? {
                 Response::State(bward_core::BackendState::Unlocked) => {
                     Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
@@ -253,7 +312,11 @@ async fn handle_login(
                 Response::MfaRequired(methods) => {
                     Ok(Transition::Goto(Screen::Mfa(mfa::MfaState::new(methods))))
                 }
-                Response::Error(e) => { state.error = Some(e); state.password.clear(); Ok(Transition::Stay) }
+                Response::Error(e) => {
+                    state.error = Some(e);
+                    state.password.clear();
+                    Ok(Transition::Stay)
+                }
                 other => anyhow::bail!("unexpected Login response: {other:?}"),
             }
         }
@@ -268,13 +331,29 @@ async fn handle_mfa(
     match mfa::handle_key(state, key) {
         mfa::MfaAction::None => Ok(Transition::Stay),
         mfa::MfaAction::Abort => Ok(Transition::Quit),
-        mfa::MfaAction::Submit { code, method, trust_device } => {
-            write_message(stream, &Request::SubmitMfa { code, method, trust_device }).await?;
+        mfa::MfaAction::Submit {
+            code,
+            method,
+            trust_device,
+        } => {
+            write_message(
+                stream,
+                &Request::SubmitMfa {
+                    code,
+                    method,
+                    trust_device,
+                },
+            )
+            .await?;
             match read_message::<_, Response>(stream).await? {
                 Response::State(bward_core::BackendState::Unlocked) => {
                     Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
                 }
-                Response::Error(e) => { state.error = Some(e); state.code.clear(); Ok(Transition::Stay) }
+                Response::Error(e) => {
+                    state.error = Some(e);
+                    state.code.clear();
+                    Ok(Transition::Stay)
+                }
                 other => anyhow::bail!("unexpected SubmitMfa response: {other:?}"),
             }
         }
@@ -295,7 +374,11 @@ async fn handle_unlock(
                 Response::State(bward_core::BackendState::Unlocked) => {
                     Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
                 }
-                Response::Error(e) => { state.error = Some(e); state.password.clear(); Ok(Transition::Stay) }
+                Response::Error(e) => {
+                    state.error = Some(e);
+                    state.password.clear();
+                    Ok(Transition::Stay)
+                }
                 other => anyhow::bail!("unexpected Unlock response: {other:?}"),
             }
         }
@@ -340,25 +423,49 @@ async fn handle_main(
             Ok(Transition::Quit)
         }
         Esc => Ok(Transition::Quit),
-        Char('/') => { state.focus = Pane::Search; Ok(Transition::Stay) }
-        Char('j') | Down => { state.move_down(); state.detail = DetailState::default(); Ok(Transition::Stay) }
-        Char('k') | Up   => { state.move_up();   state.detail = DetailState::default(); Ok(Transition::Stay) }
+        Char('/') => {
+            state.focus = Pane::Search;
+            Ok(Transition::Stay)
+        }
+        Char('j') | Down => {
+            state.move_down();
+            state.detail = DetailState::default();
+            Ok(Transition::Stay)
+        }
+        Char('k') | Up => {
+            state.move_up();
+            state.detail = DetailState::default();
+            Ok(Transition::Stay)
+        }
         Char(' ') => {
             state.detail.revealed = !state.detail.revealed;
             if state.detail.revealed {
                 if let Some(item) = state.selected_item() {
                     let field_pair = match item.kind {
                         bward_core::ItemKind::Login => Some((FieldKey::Password, Field::Password)),
-                        bward_core::ItemKind::Card  => Some((FieldKey::CardNumber, Field::CardNumber)),
+                        bward_core::ItemKind::Card => {
+                            Some((FieldKey::CardNumber, Field::CardNumber))
+                        }
                         _ => None,
                     };
                     if let Some((fk, f)) = field_pair {
                         let id = item.id.clone();
                         if !state.detail.cached_secrets.contains_key(&fk) {
-                            write_message(stream, &Request::GetSecret { item_id: id, field: f }).await?;
+                            write_message(
+                                stream,
+                                &Request::GetSecret {
+                                    item_id: id,
+                                    field: f,
+                                },
+                            )
+                            .await?;
                             match read_message::<_, Response>(stream).await? {
-                                Response::Secret(s) => { state.detail.cached_secrets.insert(fk, s); }
-                                Response::Error(e) => state.toast = Some(Toast::error(format!("fetch: {e}"))),
+                                Response::Secret(s) => {
+                                    state.detail.cached_secrets.insert(fk, s);
+                                }
+                                Response::Error(e) => {
+                                    state.toast = Some(Toast::error(format!("fetch: {e}")))
+                                }
                                 _ => {}
                             }
                         }
@@ -367,11 +474,24 @@ async fn handle_main(
             }
             Ok(Transition::Stay)
         }
-        Char('p') => { copy_field(state, stream, clipboard, FieldKey::Password,   Field::Password,   "password").await?; Ok(Transition::Stay) }
+        Char('p') => {
+            copy_field(
+                state,
+                stream,
+                clipboard,
+                FieldKey::Password,
+                Field::Password,
+                "password",
+            )
+            .await?;
+            Ok(Transition::Stay)
+        }
         Char('u') => {
             if let Some(item) = state.selected_item() {
                 if let Some(u) = item.username.clone() {
-                    clipboard.copy(&u, Targets::BOTH).map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
+                    clipboard
+                        .copy(&u, Targets::BOTH)
+                        .map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
                     state.toast = Some(Toast::info("copied username"));
                 } else {
                     state.toast = Some(Toast::warn("no username"));
@@ -390,7 +510,9 @@ async fn handle_main(
                 write_message(stream, &Request::GetTotp { item_id: id }).await?;
                 match read_message::<_, Response>(stream).await? {
                     Response::Totp { code, .. } => {
-                        clipboard.copy(&code, Targets::BOTH).map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
+                        clipboard
+                            .copy(&code, Targets::BOTH)
+                            .map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
                         state.toast = Some(Toast::info("copied TOTP"));
                     }
                     Response::Error(e) => state.toast = Some(Toast::error(format!("totp: {e}"))),
@@ -399,9 +521,42 @@ async fn handle_main(
             }
             Ok(Transition::Stay)
         }
-        Char('n') => { copy_field(state, stream, clipboard, FieldKey::CardNumber, Field::CardNumber, "card number").await?; Ok(Transition::Stay) }
-        Char('c') => { copy_field(state, stream, clipboard, FieldKey::CardCvv,    Field::CardCvv,    "CVV").await?; Ok(Transition::Stay) }
-        Char('e') => { copy_field(state, stream, clipboard, FieldKey::CardExpiry, Field::CardExpiry, "expiry").await?; Ok(Transition::Stay) }
+        Char('n') => {
+            copy_field(
+                state,
+                stream,
+                clipboard,
+                FieldKey::CardNumber,
+                Field::CardNumber,
+                "card number",
+            )
+            .await?;
+            Ok(Transition::Stay)
+        }
+        Char('c') => {
+            copy_field(
+                state,
+                stream,
+                clipboard,
+                FieldKey::CardCvv,
+                Field::CardCvv,
+                "CVV",
+            )
+            .await?;
+            Ok(Transition::Stay)
+        }
+        Char('e') => {
+            copy_field(
+                state,
+                stream,
+                clipboard,
+                FieldKey::CardExpiry,
+                Field::CardExpiry,
+                "expiry",
+            )
+            .await?;
+            Ok(Transition::Stay)
+        }
         Char('r') => {
             write_message(stream, &Request::Sync).await?;
             let _ = read_message::<_, Response>(stream).await?;
@@ -441,13 +596,39 @@ async fn handle_main(
             }
             Ok(Transition::Stay)
         }
+        Char('a') => Ok(Transition::Goto(Screen::KindPicker(kind_picker::KindPickerState::new()))),
+        Char('E') => {
+            let in_trash = state.tree.item_filter() == ItemFilter::Trash;
+            if in_trash {
+                state.toast = Some(Toast::warn("restore before editing"));
+                return Ok(Transition::Stay);
+            }
+            let Some(item) = state.selected_item().cloned() else { return Ok(Transition::Stay); };
+            write_message(stream, &Request::GetItem { item_id: item.id.clone() }).await?;
+            let draft = match read_message::<_, Response>(stream).await? {
+                Response::ItemDraft(d) => *d,
+                Response::Error(e) => { state.toast = Some(Toast::error(format!("edit: {e}"))); return Ok(Transition::Stay); }
+                other => anyhow::bail!("unexpected GetItem response: {other:?}"),
+            };
+            let (folders, orgs) = fetch_tree_data(stream).await?;
+            let form = FormState::from_draft(&draft, item.id.clone(), &folders, &orgs);
+            Ok(Transition::Goto(Screen::Form(Box::new(form))))
+        }
         Char('y') => {
             if let Some(item) = state.selected_item() {
                 if !matches!(item.kind, bward_core::ItemKind::Note) {
                     state.toast = Some(Toast::warn("'y' only works on notes"));
                     return Ok(Transition::Stay);
                 }
-                copy_field(state, stream, clipboard, FieldKey::Notes, Field::NoteBody, "note").await?;
+                copy_field(
+                    state,
+                    stream,
+                    clipboard,
+                    FieldKey::Notes,
+                    Field::NoteBody,
+                    "note",
+                )
+                .await?;
             }
             Ok(Transition::Stay)
         }
@@ -463,21 +644,90 @@ async fn copy_field(
     f: Field,
     label: &str,
 ) -> Result<()> {
-    let Some(item) = state.selected_item().cloned() else { return Ok(()); };
+    let Some(item) = state.selected_item().cloned() else {
+        return Ok(());
+    };
     let value = match state.detail.cached_secrets.get(&fk).cloned() {
         Some(v) => v,
         None => {
-            write_message(stream, &Request::GetSecret { item_id: item.id.clone(), field: f }).await?;
+            write_message(
+                stream,
+                &Request::GetSecret {
+                    item_id: item.id.clone(),
+                    field: f,
+                },
+            )
+            .await?;
             match read_message::<_, Response>(stream).await? {
-                Response::Secret(s) => { state.detail.cached_secrets.insert(fk, s.clone()); s }
-                Response::Error(e) => { state.toast = Some(Toast::error(format!("{label}: {e}"))); return Ok(()); }
+                Response::Secret(s) => {
+                    state.detail.cached_secrets.insert(fk, s.clone());
+                    s
+                }
+                Response::Error(e) => {
+                    state.toast = Some(Toast::error(format!("{label}: {e}")));
+                    return Ok(());
+                }
                 _ => return Ok(()),
             }
         }
     };
-    clipboard.copy(&value, Targets::BOTH).map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
+    clipboard
+        .copy(&value, Targets::BOTH)
+        .map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
     state.toast = Some(Toast::info(format!("copied {label}")));
     Ok(())
+}
+
+async fn handle_kind_picker(
+    state: &mut kind_picker::KindPickerState,
+    key: crossterm::event::KeyEvent,
+    stream: &mut UnixStream,
+) -> Result<Transition> {
+    match kind_picker::handle_key(state, key) {
+        kind_picker::KindPickerAction::None => Ok(Transition::Stay),
+        kind_picker::KindPickerAction::Cancel => Ok(Transition::Goto(Screen::Main(load_main(stream).await?))),
+        kind_picker::KindPickerAction::Choose(kind) => {
+            let (folders, orgs) = fetch_tree_data(stream).await?;
+            let form = FormState::new(kind, &folders, &orgs);
+            Ok(Transition::Goto(Screen::Form(Box::new(form))))
+        }
+    }
+}
+
+async fn handle_form(
+    state: &mut FormState,
+    key: crossterm::event::KeyEvent,
+    stream: &mut UnixStream,
+) -> Result<Transition> {
+    use crate::widgets::form::FormMode;
+    match state.handle_key(key) {
+        FormAction::None => Ok(Transition::Stay),
+        FormAction::Cancel => {
+            // Dirty-discard confirm is added in Task 6; for now discard immediately.
+            Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
+        }
+        FormAction::Submit => {
+            let draft = match state.to_draft() {
+                Ok(d) => d,
+                Err(e) => { state.error = Some(e); return Ok(Transition::Stay); }
+            };
+            let is_create = matches!(state.mode, FormMode::Create);
+            let req = match &state.mode {
+                FormMode::Create => Request::CreateItem { draft },
+                FormMode::Edit(id) => Request::UpdateItem { item_id: id.clone(), draft },
+            };
+            write_message(stream, &req).await?;
+            match read_message::<_, Response>(stream).await? {
+                Response::Ok => {
+                    let mut main = load_main(stream).await?;
+                    main.toast = Some(Toast::info(if is_create { "created" } else { "saved" }));
+                    Ok(Transition::Goto(Screen::Main(main)))
+                }
+                Response::Error(e) => { state.error = Some(e); Ok(Transition::Stay) }
+                other => anyhow::bail!("unexpected mutation response: {other:?}"),
+            }
+        }
+    }
 }
 
 async fn handle_agent_died(
