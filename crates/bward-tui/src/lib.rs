@@ -24,7 +24,9 @@ use tokio::net::UnixStream;
 use tokio_stream::StreamExt as _;
 
 use crate::app::{MainState, Pane, Screen, handle_search_key};
-use crate::screens::{agent_died, kind_picker, login, main as main_screen, mfa, setup, unlock};
+use crate::screens::{
+    agent_died, confirm, kind_picker, login, main as main_screen, mfa, setup, unlock,
+};
 use crate::widgets::{
     DetailState, FieldKey, FormAction, FormState, ItemFilter, Toast, TotpDisplay, TreeAction,
     TreeWidget,
@@ -199,6 +201,7 @@ where
                     Screen::AgentDied(s)  => handle_agent_died(s, key, &socket, mock, stream).await,
                     Screen::KindPicker(s) => handle_kind_picker(s, key, stream).await,
                     Screen::Form(s)       => handle_form(s, key, stream).await,
+                    Screen::Confirm(s)    => handle_confirm(s, key, stream).await,
                 };
                 match next {
                     Ok(Transition::Stay)            => {}
@@ -255,6 +258,7 @@ fn render_screen(f: &mut ratatui::prelude::Frame<'_>, screen: &Screen) {
             let area = f.area();
             crate::widgets::form::render(f, area, s);
         }
+        Screen::Confirm(s) => confirm::render(f, s),
     }
 }
 
@@ -604,6 +608,45 @@ async fn handle_main(
             }
             Ok(Transition::Stay)
         }
+        Char('D') => {
+            let in_trash = state.tree.item_filter() == crate::widgets::ItemFilter::Trash;
+            let Some(item) = state.selected_item().cloned() else {
+                return Ok(Transition::Stay);
+            };
+            let cs = if in_trash {
+                confirm::ConfirmState::delete(
+                    format!(
+                        "Permanently delete \"{}\"? This cannot be undone.",
+                        item.name
+                    ),
+                    confirm::PendingAction::PermanentDelete(item.id.clone()),
+                )
+            } else {
+                confirm::ConfirmState::delete(
+                    format!("Move \"{}\" to trash?", item.name),
+                    confirm::PendingAction::SoftDelete(item.id.clone()),
+                )
+            };
+            Ok(Transition::Goto(Screen::Confirm(cs)))
+        }
+        Char('R') => {
+            let in_trash = state.tree.item_filter() == crate::widgets::ItemFilter::Trash;
+            if !in_trash {
+                state.toast = Some(Toast::warn("only trashed items can be restored"));
+                return Ok(Transition::Stay);
+            }
+            let Some(item) = state.selected_item().cloned() else {
+                return Ok(Transition::Stay);
+            };
+            run_mutation(
+                stream,
+                Request::RestoreItem {
+                    item_id: item.id.clone(),
+                },
+                "restored",
+            )
+            .await
+        }
         Char('a') => Ok(Transition::Goto(Screen::KindPicker(
             kind_picker::KindPickerState::new(),
         ))),
@@ -726,8 +769,13 @@ async fn handle_form(
     match state.handle_key(key) {
         FormAction::None => Ok(Transition::Stay),
         FormAction::Cancel => {
-            // Dirty-discard confirm is added in Task 6; for now discard immediately.
-            Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
+            if state.dirty {
+                Ok(Transition::Goto(Screen::Confirm(
+                    confirm::ConfirmState::discard(state.clone()),
+                )))
+            } else {
+                Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
+            }
         }
         FormAction::Submit => {
             let draft = match state.to_draft() {
@@ -759,6 +807,62 @@ async fn handle_form(
                 other => anyhow::bail!("unexpected mutation response: {other:?}"),
             }
         }
+    }
+}
+
+async fn handle_confirm(
+    state: &mut confirm::ConfirmState,
+    key: crossterm::event::KeyEvent,
+    stream: &mut UnixStream,
+) -> Result<Transition> {
+    use crate::screens::confirm::{ConfirmOutcome, PendingAction};
+    match confirm::handle_key(state, key) {
+        ConfirmOutcome::None => Ok(Transition::Stay),
+        ConfirmOutcome::No => {
+            if matches!(state.action, PendingAction::DiscardForm) {
+                let form = state.pending_form.take().expect("discard carries a form");
+                Ok(Transition::Goto(Screen::Form(form)))
+            } else {
+                Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
+            }
+        }
+        ConfirmOutcome::Yes => {
+            let action = state.action.clone();
+            match action {
+                PendingAction::DiscardForm => {
+                    Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
+                }
+                PendingAction::SoftDelete(id) => {
+                    run_mutation(
+                        stream,
+                        Request::SoftDeleteItem { item_id: id },
+                        "moved to trash",
+                    )
+                    .await
+                }
+                PendingAction::PermanentDelete(id) => {
+                    run_mutation(stream, Request::DeleteItem { item_id: id }, "deleted").await
+                }
+            }
+        }
+    }
+}
+
+/// Send a mutation, reload main on success, surface errors as a toast.
+async fn run_mutation(stream: &mut UnixStream, req: Request, ok_msg: &str) -> Result<Transition> {
+    write_message(stream, &req).await?;
+    match read_message::<_, Response>(stream).await? {
+        Response::Ok => {
+            let mut main = load_main(stream).await?;
+            main.toast = Some(Toast::info(ok_msg));
+            Ok(Transition::Goto(Screen::Main(main)))
+        }
+        Response::Error(e) => {
+            let mut main = load_main(stream).await?;
+            main.toast = Some(Toast::error(format!("{ok_msg}: {e}")));
+            Ok(Transition::Goto(Screen::Main(main)))
+        }
+        other => anyhow::bail!("unexpected mutation response: {other:?}"),
     }
 }
 

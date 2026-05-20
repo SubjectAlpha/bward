@@ -5,7 +5,7 @@ use std::time::Instant;
 use bward_core::VaultItemSummary;
 use crossterm::event::{KeyCode, KeyEvent};
 
-use crate::screens::{agent_died, kind_picker, login, mfa, setup, unlock};
+use crate::screens::{agent_died, confirm, kind_picker, login, mfa, setup, unlock};
 use crate::widgets::{DetailState, FormState, ItemFilter, Toast, TreeWidget};
 
 #[derive(Debug)]
@@ -18,6 +18,7 @@ pub enum Screen {
     AgentDied(agent_died::AgentDiedState),
     KindPicker(kind_picker::KindPickerState),
     Form(Box<FormState>),
+    Confirm(confirm::ConfirmState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
