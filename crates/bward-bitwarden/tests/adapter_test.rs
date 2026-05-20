@@ -136,6 +136,60 @@ fn login_cipher_with_password_decrypts() {
 }
 
 #[test]
+fn decrypt_cipher_sets_favorite_and_deleted_flags() {
+    let user = fixture_user_key();
+    let iv = [0x44u8; 16];
+
+    // First cipher: favorite=true, not deleted
+    let mut fav_cipher = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&user.enc, &user.mac, iv, b"Fav"),
+    );
+    fav_cipher.id = "c-fav".into();
+    fav_cipher.favorite = true;
+    fav_cipher.login = Some(LoginItem {
+        username: None,
+        password: None,
+        password_revision_date: None,
+        totp: None,
+        uris: vec![],
+        autofill_on_page_load: None,
+        fido2_credentials: vec![],
+    });
+
+    // Second cipher: not favorite, deleted
+    let mut del_cipher = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&user.enc, &user.mac, iv, b"Del"),
+    );
+    del_cipher.id = "c-del".into();
+    del_cipher.deleted_date = Some("2026-05-19T00:00:00Z".into());
+    del_cipher.login = Some(LoginItem {
+        username: None,
+        password: None,
+        password_revision_date: None,
+        totp: None,
+        uris: vec![],
+        autofill_on_page_load: None,
+        fido2_credentials: vec![],
+    });
+
+    let mut sync = empty_sync(empty_profile());
+    sync.ciphers.push(fav_cipher);
+    sync.ciphers.push(del_cipher);
+
+    let decrypted = convert(&sync, &user, &HashMap::new());
+    assert_eq!(decrypted.items.len(), 2);
+
+    let fav_item = decrypted.items.iter().find(|i| i.summary.name == "Fav").expect("Fav cipher missing");
+    assert!(fav_item.summary.favorite, "favorite should be true");
+    assert!(!fav_item.summary.deleted, "deleted should be false");
+
+    let del_item = decrypted.items.iter().find(|i| i.summary.name == "Del").expect("Del cipher missing");
+    assert!(del_item.summary.deleted, "deleted should be true");
+}
+
+#[test]
 fn org_cipher_without_matching_key_is_skipped() {
     let user = fixture_user_key();
     let iv = [0u8; 16];
