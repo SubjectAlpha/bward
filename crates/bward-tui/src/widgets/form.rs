@@ -11,6 +11,11 @@ use bward_core::{
 };
 
 use crossterm::event::KeyEvent;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::prelude::Frame;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::widgets::text_input::TextInput;
 
@@ -29,16 +34,36 @@ pub enum FieldInput {
     Text(TextInput),
     Masked(TextInput),
     Multiline(String),
-    Choice { options: Vec<(String, ChoiceValue)>, selected: usize },
+    Choice {
+        options: Vec<(String, ChoiceValue)>,
+        selected: usize,
+    },
 }
 
 /// Stable identity of a field, so `to_draft` folds by meaning, not position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldId {
-    Name, Folder, Org, Favorite, Notes,
-    Username, Password, Totp, Uri,
-    Cardholder, Brand, CardNumber, ExpMonth, ExpYear, Cvv,
-    Title, FirstName, LastName, Email, Phone, Address,
+    Name,
+    Folder,
+    Org,
+    Favorite,
+    Notes,
+    Username,
+    Password,
+    Totp,
+    Uri,
+    Cardholder,
+    Brand,
+    CardNumber,
+    ExpMonth,
+    ExpYear,
+    Cvv,
+    Title,
+    FirstName,
+    LastName,
+    Email,
+    Phone,
+    Address,
 }
 
 #[derive(Debug, Clone)]
@@ -78,7 +103,15 @@ impl FormState {
     pub fn new(kind: ItemKind, folders: &[Folder], orgs: &[Organization]) -> Self {
         let title = format!("New {}", kind_label(kind));
         let fields = build_fields(kind, folders, orgs);
-        Self { title, kind, fields, focused: 0, error: None, mode: FormMode::Create, dirty: false }
+        Self {
+            title,
+            kind,
+            fields,
+            focused: 0,
+            error: None,
+            mode: FormMode::Create,
+            dirty: false,
+        }
     }
 
     /// Borrow a field's input by id.
@@ -88,7 +121,10 @@ impl FormState {
 
     /// Mutably borrow a field's input by id.
     pub fn field_mut(&mut self, key: FieldId) -> Option<&mut FieldInput> {
-        self.fields.iter_mut().find(|f| f.key == key).map(|f| &mut f.input)
+        self.fields
+            .iter_mut()
+            .find(|f| f.key == key)
+            .map(|f| &mut f.input)
     }
 
     /// Validate and fold the fields into an `ItemDraft`. `Err` carries a
@@ -107,7 +143,10 @@ impl FormState {
             Some(ChoiceValue::Org(id)) => Some(id.clone()),
             _ => None,
         };
-        let favorite = matches!(self.choice(FieldId::Favorite), Some(ChoiceValue::Bool(true)));
+        let favorite = matches!(
+            self.choice(FieldId::Favorite),
+            Some(ChoiceValue::Bool(true))
+        );
 
         let data = match self.kind {
             ItemKind::Login => ItemDraftData::Login(LoginDraft {
@@ -135,7 +174,15 @@ impl FormState {
             }),
         };
 
-        Ok(ItemDraft { name, kind: self.kind, folder, org, notes, favorite, data })
+        Ok(ItemDraft {
+            name,
+            kind: self.kind,
+            folder,
+            org,
+            notes,
+            favorite,
+            data,
+        })
     }
 
     /// Trimmed-empty -> None text value of a Text/Masked/Multiline field.
@@ -156,46 +203,91 @@ impl FormState {
     }
 
     /// Build an edit-mode form pre-filled from an existing draft.
-    pub fn from_draft(draft: &ItemDraft, id: ItemId, folders: &[Folder], orgs: &[Organization]) -> Self {
+    pub fn from_draft(
+        draft: &ItemDraft,
+        id: ItemId,
+        folders: &[Folder],
+        orgs: &[Organization],
+    ) -> Self {
         let mut s = Self::new(draft.kind, folders, orgs);
         s.title = format!("Edit {}", kind_label(draft.kind));
         s.mode = FormMode::Edit(id);
 
         s.set_text(FieldId::Name, &draft.name);
-        if let Some(n) = &draft.notes { s.set_text(FieldId::Notes, n); }
-        s.select_choice(FieldId::Folder, &match &draft.folder {
-            Some(f) => ChoiceValue::Folder(f.clone()),
-            None => ChoiceValue::None,
-        });
-        s.select_choice(FieldId::Org, &match &draft.org {
-            Some(o) => ChoiceValue::Org(o.clone()),
-            None => ChoiceValue::None,
-        });
+        if let Some(n) = &draft.notes {
+            s.set_text(FieldId::Notes, n);
+        }
+        s.select_choice(
+            FieldId::Folder,
+            &match &draft.folder {
+                Some(f) => ChoiceValue::Folder(f.clone()),
+                None => ChoiceValue::None,
+            },
+        );
+        s.select_choice(
+            FieldId::Org,
+            &match &draft.org {
+                Some(o) => ChoiceValue::Org(o.clone()),
+                None => ChoiceValue::None,
+            },
+        );
         s.select_choice(FieldId::Favorite, &ChoiceValue::Bool(draft.favorite));
 
         match &draft.data {
             ItemDraftData::Login(l) => {
-                if let Some(v) = &l.username { s.set_text(FieldId::Username, v); }
-                if let Some(v) = &l.password { s.set_text(FieldId::Password, v); }
-                if let Some(v) = &l.totp { s.set_text(FieldId::Totp, v); }
-                if let Some(v) = l.uris.first() { s.set_text(FieldId::Uri, v); }
+                if let Some(v) = &l.username {
+                    s.set_text(FieldId::Username, v);
+                }
+                if let Some(v) = &l.password {
+                    s.set_text(FieldId::Password, v);
+                }
+                if let Some(v) = &l.totp {
+                    s.set_text(FieldId::Totp, v);
+                }
+                if let Some(v) = l.uris.first() {
+                    s.set_text(FieldId::Uri, v);
+                }
             }
             ItemDraftData::Note => {}
             ItemDraftData::Card(c) => {
-                if let Some(v) = &c.cardholder { s.set_text(FieldId::Cardholder, v); }
-                if let Some(v) = &c.brand { s.set_text(FieldId::Brand, v); }
-                if let Some(v) = &c.number { s.set_text(FieldId::CardNumber, v); }
-                if let Some(v) = &c.exp_month { s.set_text(FieldId::ExpMonth, v); }
-                if let Some(v) = &c.exp_year { s.set_text(FieldId::ExpYear, v); }
-                if let Some(v) = &c.cvv { s.set_text(FieldId::Cvv, v); }
+                if let Some(v) = &c.cardholder {
+                    s.set_text(FieldId::Cardholder, v);
+                }
+                if let Some(v) = &c.brand {
+                    s.set_text(FieldId::Brand, v);
+                }
+                if let Some(v) = &c.number {
+                    s.set_text(FieldId::CardNumber, v);
+                }
+                if let Some(v) = &c.exp_month {
+                    s.set_text(FieldId::ExpMonth, v);
+                }
+                if let Some(v) = &c.exp_year {
+                    s.set_text(FieldId::ExpYear, v);
+                }
+                if let Some(v) = &c.cvv {
+                    s.set_text(FieldId::Cvv, v);
+                }
             }
             ItemDraftData::Identity(i) => {
-                if let Some(v) = &i.title { s.set_text(FieldId::Title, v); }
-                if let Some(v) = &i.first_name { s.set_text(FieldId::FirstName, v); }
-                if let Some(v) = &i.last_name { s.set_text(FieldId::LastName, v); }
-                if let Some(v) = &i.email { s.set_text(FieldId::Email, v); }
-                if let Some(v) = &i.phone { s.set_text(FieldId::Phone, v); }
-                if let Some(v) = &i.address { s.set_text(FieldId::Address, v); }
+                if let Some(v) = &i.title {
+                    s.set_text(FieldId::Title, v);
+                }
+                if let Some(v) = &i.first_name {
+                    s.set_text(FieldId::FirstName, v);
+                }
+                if let Some(v) = &i.last_name {
+                    s.set_text(FieldId::LastName, v);
+                }
+                if let Some(v) = &i.email {
+                    s.set_text(FieldId::Email, v);
+                }
+                if let Some(v) = &i.phone {
+                    s.set_text(FieldId::Phone, v);
+                }
+                if let Some(v) = &i.address {
+                    s.set_text(FieldId::Address, v);
+                }
             }
         }
         s.dirty = false;
@@ -227,14 +319,23 @@ impl FormState {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
                 KeyCode::Char('s') => return FormAction::Submit,
-                KeyCode::Char('r') => { self.toggle_reveal(); return FormAction::None; }
+                KeyCode::Char('r') => {
+                    self.toggle_reveal();
+                    return FormAction::None;
+                }
                 _ => {}
             }
         }
         match key.code {
             KeyCode::Esc => return FormAction::Cancel,
-            KeyCode::Tab | KeyCode::Down => { self.focus_next(); return FormAction::None; }
-            KeyCode::BackTab | KeyCode::Up => { self.focus_prev(); return FormAction::None; }
+            KeyCode::Tab | KeyCode::Down => {
+                self.focus_next();
+                return FormAction::None;
+            }
+            KeyCode::BackTab | KeyCode::Up => {
+                self.focus_prev();
+                return FormAction::None;
+            }
             _ => {}
         }
 
@@ -256,12 +357,22 @@ impl FormState {
                 FieldInput::Text(ti) | FieldInput::Masked(ti) => {
                     let before = ti.value().to_string();
                     ti.handle_key(key);
-                    if ti.value() != before { self.dirty = true; }
+                    if ti.value() != before {
+                        self.dirty = true;
+                    }
                 }
                 FieldInput::Multiline(s) => match key.code {
-                    KeyCode::Char(c) => { s.push(c); self.dirty = true; }
-                    KeyCode::Backspace => { if s.pop().is_some() { self.dirty = true; } }
-                    KeyCode::Enter => { s.push('\n'); self.dirty = true; }
+                    KeyCode::Char(c) => {
+                        s.push(c);
+                        self.dirty = true;
+                    }
+                    KeyCode::Backspace if s.pop().is_some() => {
+                        self.dirty = true;
+                    }
+                    KeyCode::Enter => {
+                        s.push('\n');
+                        self.dirty = true;
+                    }
                     _ => {}
                 },
                 FieldInput::Choice { .. } => {}
@@ -271,11 +382,15 @@ impl FormState {
     }
 
     fn focus_next(&mut self) {
-        if self.fields.is_empty() { return; }
+        if self.fields.is_empty() {
+            return;
+        }
         self.focused = (self.focused + 1) % self.fields.len();
     }
     fn focus_prev(&mut self) {
-        if self.fields.is_empty() { return; }
+        if self.fields.is_empty() {
+            return;
+        }
         self.focused = (self.focused + self.fields.len() - 1) % self.fields.len();
     }
     fn cycle_choice(&mut self, delta: i32) {
@@ -283,7 +398,9 @@ impl FormState {
             self.fields.get_mut(self.focused).map(|f| &mut f.input)
         {
             let n = options.len() as i32;
-            if n == 0 { return; }
+            if n == 0 {
+                return;
+            }
             *selected = (*selected as i32 + delta).rem_euclid(n) as usize;
             self.dirty = true;
         }
@@ -297,6 +414,66 @@ impl FormState {
     }
 }
 
+/// Render the form into `area`. Caller owns the surrounding layout.
+pub fn render(f: &mut Frame<'_>, area: Rect, state: &FormState) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(state.title.clone());
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    let mut constraints: Vec<Constraint> =
+        state.fields.iter().map(|_| Constraint::Length(1)).collect();
+    constraints.push(Constraint::Length(1)); // footer / error line
+    constraints.push(Constraint::Min(0));
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
+        .split(inner);
+
+    for (i, field) in state.fields.iter().enumerate() {
+        let focused = i == state.focused;
+        let value = display_value(&field.input);
+        let style = if focused {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default()
+        };
+        let line = Line::from(vec![
+            Span::raw(format!("{:>12}: ", field.label)),
+            Span::styled(value, style),
+        ]);
+        f.render_widget(Paragraph::new(line), rows[i]);
+    }
+
+    let footer = match &state.error {
+        Some(e) => Span::styled(
+            format!("error: {e}"),
+            Style::default().add_modifier(Modifier::BOLD),
+        ),
+        None => Span::raw("Tab/arrows move  left/right choose  ^R reveal  ^S save  Esc cancel"),
+    };
+    f.render_widget(Paragraph::new(Line::from(footer)), rows[state.fields.len()]);
+}
+
+fn display_value(input: &FieldInput) -> String {
+    match input {
+        FieldInput::Text(ti) => ti.value().to_string(),
+        FieldInput::Masked(ti) => {
+            if ti.mask {
+                "•".repeat(ti.value().chars().count())
+            } else {
+                ti.value().to_string()
+            }
+        }
+        FieldInput::Multiline(s) => s.replace('\n', " / "),
+        FieldInput::Choice { options, selected } => options
+            .get(*selected)
+            .map(|(label, _)| format!("< {label} >"))
+            .unwrap_or_default(),
+    }
+}
+
 fn kind_label(kind: ItemKind) -> &'static str {
     match kind {
         ItemKind::Login => "Login",
@@ -307,13 +484,25 @@ fn kind_label(kind: ItemKind) -> &'static str {
 }
 
 fn text(label: &str, key: FieldId) -> FormField {
-    FormField { label: label.into(), key, input: FieldInput::Text(TextInput::new(false)) }
+    FormField {
+        label: label.into(),
+        key,
+        input: FieldInput::Text(TextInput::new(false)),
+    }
 }
 fn masked(label: &str, key: FieldId) -> FormField {
-    FormField { label: label.into(), key, input: FieldInput::Masked(TextInput::new(true)) }
+    FormField {
+        label: label.into(),
+        key,
+        input: FieldInput::Masked(TextInput::new(true)),
+    }
 }
 fn multiline(label: &str, key: FieldId) -> FormField {
-    FormField { label: label.into(), key, input: FieldInput::Multiline(String::new()) }
+    FormField {
+        label: label.into(),
+        key,
+        input: FieldInput::Multiline(String::new()),
+    }
 }
 
 fn folder_choice(folders: &[Folder]) -> FormField {
@@ -321,21 +510,38 @@ fn folder_choice(folders: &[Folder]) -> FormField {
     for f in folders {
         options.push((f.name.clone(), ChoiceValue::Folder(f.id.clone())));
     }
-    FormField { label: "Folder".into(), key: FieldId::Folder, input: FieldInput::Choice { options, selected: 0 } }
+    FormField {
+        label: "Folder".into(),
+        key: FieldId::Folder,
+        input: FieldInput::Choice {
+            options,
+            selected: 0,
+        },
+    }
 }
 fn org_choice(orgs: &[Organization]) -> FormField {
     let mut options = vec![("None".to_string(), ChoiceValue::None)];
     for o in orgs {
         options.push((o.name.clone(), ChoiceValue::Org(o.id.clone())));
     }
-    FormField { label: "Organization".into(), key: FieldId::Org, input: FieldInput::Choice { options, selected: 0 } }
+    FormField {
+        label: "Organization".into(),
+        key: FieldId::Org,
+        input: FieldInput::Choice {
+            options,
+            selected: 0,
+        },
+    }
 }
 fn favorite_choice() -> FormField {
     FormField {
         label: "Favorite".into(),
         key: FieldId::Favorite,
         input: FieldInput::Choice {
-            options: vec![("No".into(), ChoiceValue::Bool(false)), ("Yes".into(), ChoiceValue::Bool(true))],
+            options: vec![
+                ("No".into(), ChoiceValue::Bool(false)),
+                ("Yes".into(), ChoiceValue::Bool(true)),
+            ],
             selected: 0,
         },
     }
@@ -384,17 +590,32 @@ mod tests {
     use super::*;
     use bward_core::{Folder, Organization};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
-    fn ctrl(c: char) -> KeyEvent { KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL) }
+    fn k(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
 
     fn folders() -> Vec<Folder> {
         vec![
-            Folder { id: FolderId("f1".into()), name: "Personal".into(), org: None },
-            Folder { id: FolderId("f2".into()), name: "Work".into(), org: None },
+            Folder {
+                id: FolderId("f1".into()),
+                name: "Personal".into(),
+                org: None,
+            },
+            Folder {
+                id: FolderId("f2".into()),
+                name: "Work".into(),
+                org: None,
+            },
         ]
     }
     fn orgs() -> Vec<Organization> {
-        vec![Organization { id: OrgId("o1".into()), name: "Acme".into() }]
+        vec![Organization {
+            id: OrgId("o1".into()),
+            name: "Acme".into(),
+        }]
     }
     fn keys(state: &FormState) -> Vec<FieldId> {
         state.fields.iter().map(|f| f.key).collect()
@@ -406,47 +627,95 @@ mod tests {
         assert_eq!(s.kind, ItemKind::Login);
         assert_eq!(s.mode, FormMode::Create);
         assert!(!s.dirty);
-        assert_eq!(keys(&s), vec![
-            FieldId::Name, FieldId::Username, FieldId::Password, FieldId::Totp,
-            FieldId::Uri, FieldId::Folder, FieldId::Org, FieldId::Favorite, FieldId::Notes,
-        ]);
+        assert_eq!(
+            keys(&s),
+            vec![
+                FieldId::Name,
+                FieldId::Username,
+                FieldId::Password,
+                FieldId::Totp,
+                FieldId::Uri,
+                FieldId::Folder,
+                FieldId::Org,
+                FieldId::Favorite,
+                FieldId::Notes,
+            ]
+        );
     }
 
     #[test]
     fn new_note_has_expected_fields() {
         let s = FormState::new(ItemKind::Note, &folders(), &orgs());
-        assert_eq!(keys(&s), vec![
-            FieldId::Name, FieldId::Notes, FieldId::Folder, FieldId::Org, FieldId::Favorite,
-        ]);
+        assert_eq!(
+            keys(&s),
+            vec![
+                FieldId::Name,
+                FieldId::Notes,
+                FieldId::Folder,
+                FieldId::Org,
+                FieldId::Favorite,
+            ]
+        );
     }
 
     #[test]
     fn new_card_has_expected_fields() {
         let s = FormState::new(ItemKind::Card, &folders(), &orgs());
-        assert_eq!(keys(&s), vec![
-            FieldId::Name, FieldId::Cardholder, FieldId::Brand, FieldId::CardNumber,
-            FieldId::ExpMonth, FieldId::ExpYear, FieldId::Cvv,
-            FieldId::Folder, FieldId::Org, FieldId::Favorite, FieldId::Notes,
-        ]);
+        assert_eq!(
+            keys(&s),
+            vec![
+                FieldId::Name,
+                FieldId::Cardholder,
+                FieldId::Brand,
+                FieldId::CardNumber,
+                FieldId::ExpMonth,
+                FieldId::ExpYear,
+                FieldId::Cvv,
+                FieldId::Folder,
+                FieldId::Org,
+                FieldId::Favorite,
+                FieldId::Notes,
+            ]
+        );
     }
 
     #[test]
     fn new_identity_has_expected_fields() {
         let s = FormState::new(ItemKind::Identity, &folders(), &orgs());
-        assert_eq!(keys(&s), vec![
-            FieldId::Name, FieldId::Title, FieldId::FirstName, FieldId::LastName,
-            FieldId::Email, FieldId::Phone, FieldId::Address,
-            FieldId::Folder, FieldId::Org, FieldId::Favorite, FieldId::Notes,
-        ]);
+        assert_eq!(
+            keys(&s),
+            vec![
+                FieldId::Name,
+                FieldId::Title,
+                FieldId::FirstName,
+                FieldId::LastName,
+                FieldId::Email,
+                FieldId::Phone,
+                FieldId::Address,
+                FieldId::Folder,
+                FieldId::Org,
+                FieldId::Favorite,
+                FieldId::Notes,
+            ]
+        );
     }
 
     #[test]
     fn password_and_cvv_are_masked() {
         let login = FormState::new(ItemKind::Login, &folders(), &orgs());
-        assert!(matches!(login.field(FieldId::Password), Some(FieldInput::Masked(_))));
+        assert!(matches!(
+            login.field(FieldId::Password),
+            Some(FieldInput::Masked(_))
+        ));
         let card = FormState::new(ItemKind::Card, &folders(), &orgs());
-        assert!(matches!(card.field(FieldId::CardNumber), Some(FieldInput::Masked(_))));
-        assert!(matches!(card.field(FieldId::Cvv), Some(FieldInput::Masked(_))));
+        assert!(matches!(
+            card.field(FieldId::CardNumber),
+            Some(FieldInput::Masked(_))
+        ));
+        assert!(matches!(
+            card.field(FieldId::Cvv),
+            Some(FieldInput::Masked(_))
+        ));
     }
 
     #[test]
@@ -509,7 +778,10 @@ mod tests {
     }
     fn set_choice(state: &mut FormState, key: FieldId, want: &ChoiceValue) {
         if let Some(FieldInput::Choice { options, selected }) = state.field_mut(key) {
-            *selected = options.iter().position(|(_, v)| v == want).expect("option present");
+            *selected = options
+                .iter()
+                .position(|(_, v)| v == want)
+                .expect("option present");
         } else {
             panic!("not a choice: {key:?}");
         }
@@ -528,7 +800,11 @@ mod tests {
         set_text(&mut s, FieldId::Username, "me");
         set_text(&mut s, FieldId::Password, "pw");
         set_text(&mut s, FieldId::Uri, "https://g.com");
-        set_choice(&mut s, FieldId::Folder, &ChoiceValue::Folder(FolderId("f2".into())));
+        set_choice(
+            &mut s,
+            FieldId::Folder,
+            &ChoiceValue::Folder(FolderId("f2".into())),
+        );
         set_choice(&mut s, FieldId::Favorite, &ChoiceValue::Bool(true));
         let d = s.to_draft().unwrap();
         assert_eq!(d.name, "Google");
@@ -634,7 +910,8 @@ mod tests {
         let draft = ItemDraft {
             name: "Codes".into(),
             kind: ItemKind::Note,
-            folder: None, org: None,
+            folder: None,
+            org: None,
             notes: Some("body".into()),
             favorite: false,
             data: ItemDraftData::Note,
@@ -648,7 +925,8 @@ mod tests {
         let draft = ItemDraft {
             name: "Visa".into(),
             kind: ItemKind::Card,
-            folder: None, org: Some(OrgId("o1".into())),
+            folder: None,
+            org: Some(OrgId("o1".into())),
             notes: None,
             favorite: false,
             data: ItemDraftData::Card(CardDraft {
@@ -690,21 +968,37 @@ mod tests {
     #[test]
     fn left_right_cycle_choice_field() {
         let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
-        let folder_pos = s.fields.iter().position(|f| f.key == FieldId::Folder).unwrap();
+        let folder_pos = s
+            .fields
+            .iter()
+            .position(|f| f.key == FieldId::Folder)
+            .unwrap();
         s.focused = folder_pos;
         s.handle_key(k(KeyCode::Right));
-        assert_eq!(s.choice(FieldId::Folder), Some(&ChoiceValue::Folder(FolderId("f1".into()))));
+        assert_eq!(
+            s.choice(FieldId::Folder),
+            Some(&ChoiceValue::Folder(FolderId("f1".into())))
+        );
         assert!(s.dirty);
         s.focused = folder_pos;
-        if let Some(FieldInput::Choice { selected, .. }) = s.field_mut(FieldId::Folder) { *selected = 0; }
+        if let Some(FieldInput::Choice { selected, .. }) = s.field_mut(FieldId::Folder) {
+            *selected = 0;
+        }
         s.handle_key(k(KeyCode::Left));
-        assert_eq!(s.choice(FieldId::Folder), Some(&ChoiceValue::Folder(FolderId("f2".into()))));
+        assert_eq!(
+            s.choice(FieldId::Folder),
+            Some(&ChoiceValue::Folder(FolderId("f2".into())))
+        );
     }
 
     #[test]
     fn ctrl_r_toggles_mask_on_focused_masked_field() {
         let mut s = FormState::new(ItemKind::Login, &folders(), &orgs());
-        let pw = s.fields.iter().position(|f| f.key == FieldId::Password).unwrap();
+        let pw = s
+            .fields
+            .iter()
+            .position(|f| f.key == FieldId::Password)
+            .unwrap();
         s.focused = pw;
         assert!(matches!(s.field(FieldId::Password), Some(FieldInput::Masked(ti)) if ti.mask));
         s.handle_key(ctrl('r'));
