@@ -44,7 +44,7 @@ pub enum ConfirmOutcome {
     No,
 }
 
-pub fn handle_key(_state: &mut ConfirmState, key: KeyEvent) -> ConfirmOutcome {
+pub fn handle_key(_state: &ConfirmState, key: KeyEvent) -> ConfirmOutcome {
     match key.code {
         KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => ConfirmOutcome::Yes,
         KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => ConfirmOutcome::No,
@@ -62,7 +62,7 @@ pub fn render(f: &mut Frame<'_>, state: &ConfirmState) {
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Length(1), Constraint::Length(1)])
         .split(inner);
-    f.render_widget(Paragraph::new(state.prompt.clone()), rows[0]);
+    f.render_widget(Paragraph::new(state.prompt.as_str()), rows[0]);
     f.render_widget(Paragraph::new("y: yes   n: no"), rows[2]);
 }
 
@@ -74,20 +74,20 @@ mod tests {
 
     #[test]
     fn y_confirms() {
-        let mut s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&mut s, k(KeyCode::Char('y'))), ConfirmOutcome::Yes);
+        let s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
+        assert_eq!(handle_key(&s, k(KeyCode::Char('y'))), ConfirmOutcome::Yes);
     }
 
     #[test]
     fn n_and_esc_decline() {
-        let mut s = ConfirmState::delete("x", PendingAction::PermanentDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&mut s, k(KeyCode::Char('n'))), ConfirmOutcome::No);
-        assert_eq!(handle_key(&mut s, k(KeyCode::Esc)), ConfirmOutcome::No);
+        let s = ConfirmState::delete("x", PendingAction::PermanentDelete(ItemId::new("i1")));
+        assert_eq!(handle_key(&s, k(KeyCode::Char('n'))), ConfirmOutcome::No);
+        assert_eq!(handle_key(&s, k(KeyCode::Esc)), ConfirmOutcome::No);
     }
 
     #[test]
     fn enter_confirms() {
-        let mut s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&mut s, k(KeyCode::Enter)), ConfirmOutcome::Yes);
+        let s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
+        assert_eq!(handle_key(&s, k(KeyCode::Enter)), ConfirmOutcome::Yes);
     }
 }
