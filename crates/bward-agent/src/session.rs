@@ -143,6 +143,14 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
+        Request::GetItem { item_id } => {
+            let g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            match g.get_item(&item_id).await {
+                Ok(draft) => (Response::ItemDraft(draft), false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
         Request::GetTotp { item_id } => {
             let g = backend.lock().await;
             if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
@@ -522,6 +530,56 @@ mod tests {
         write_message(&mut client, &Request::CreateItem { draft }).await.unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert!(matches!(resp, Response::Error(_)));
+        drop(client);
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn get_item_returns_draft_for_known_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let act = activity();
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+        write_message(&mut client, &Request::GetItem {
+            item_id: bward_core::ItemId::new("i-google"),
+        }).await.unwrap();
+        match read_message::<_, Response>(&mut client).await.unwrap() {
+            Response::ItemDraft(d) => assert_eq!(d.name, "Google"),
+            other => panic!("unexpected: {other:?}"),
+        }
+        drop(client);
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn get_item_when_locked_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut mock = MockBackend::unlocked_with_fixtures();
+        mock.lock().await;
+        let backend = shared(mock);
+        let config = config_in(&tmp);
+        let act = activity();
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+        write_message(&mut client, &Request::GetItem {
+            item_id: bward_core::ItemId::new("i-google"),
+        }).await.unwrap();
+        match read_message::<_, Response>(&mut client).await.unwrap() {
+            Response::Error(_) => {}
+            other => panic!("expected Error, got: {other:?}"),
+        }
         drop(client);
         let _ = task.await.unwrap();
     }
