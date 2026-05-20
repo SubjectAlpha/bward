@@ -859,7 +859,7 @@ async fn run_mutation(stream: &mut UnixStream, req: Request, ok_msg: &str) -> Re
         }
         Response::Error(e) => {
             let mut main = load_main(stream).await?;
-            main.toast = Some(Toast::error(format!("{ok_msg}: {e}")));
+            main.toast = Some(Toast::error(format!("error: {e}")));
             Ok(Transition::Goto(Screen::Main(main)))
         }
         other => anyhow::bail!("unexpected mutation response: {other:?}"),
