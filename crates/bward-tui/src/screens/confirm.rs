@@ -1,0 +1,93 @@
+//! Yes/no confirmation modal for destructive actions and discarding a dirty form.
+
+use bward_core::ItemId;
+use crossterm::event::{KeyCode, KeyEvent};
+use ratatui::layout::{Constraint, Direction, Layout};
+use ratatui::prelude::Frame;
+use ratatui::widgets::{Block, Borders, Paragraph};
+
+use crate::widgets::FormState;
+
+/// What a confirmed "yes" should carry out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PendingAction {
+    SoftDelete(ItemId),
+    PermanentDelete(ItemId),
+    DiscardForm,
+}
+
+#[derive(Debug)]
+pub struct ConfirmState {
+    pub prompt: String,
+    pub action: PendingAction,
+    /// Present only for `DiscardForm`: the form to restore if the user says "no".
+    pub pending_form: Option<Box<FormState>>,
+}
+
+impl ConfirmState {
+    pub fn delete(prompt: impl Into<String>, action: PendingAction) -> Self {
+        Self { prompt: prompt.into(), action, pending_form: None }
+    }
+    pub fn discard(form: FormState) -> Self {
+        Self {
+            prompt: "Discard unsaved changes?".into(),
+            action: PendingAction::DiscardForm,
+            pending_form: Some(Box::new(form)),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ConfirmOutcome {
+    None,
+    Yes,
+    No,
+}
+
+pub fn handle_key(_state: &mut ConfirmState, key: KeyEvent) -> ConfirmOutcome {
+    match key.code {
+        KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => ConfirmOutcome::Yes,
+        KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => ConfirmOutcome::No,
+        _ => ConfirmOutcome::None,
+    }
+}
+
+pub fn render(f: &mut Frame<'_>, state: &ConfirmState) {
+    let area = f.area();
+    let outer = Block::default().borders(Borders::ALL).title("bward · confirm");
+    let inner = outer.inner(area);
+    f.render_widget(outer, area);
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1), Constraint::Length(1)])
+        .split(inner);
+    f.render_widget(Paragraph::new(state.prompt.clone()), rows[0]);
+    f.render_widget(Paragraph::new("y: yes   n: no"), rows[2]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyModifiers;
+    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+
+    #[test]
+    fn y_confirms() {
+        let mut s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
+        assert_eq!(handle_key(&mut s, k(KeyCode::Char('y'))), ConfirmOutcome::Yes);
+    }
+
+    #[test]
+    fn n_and_esc_decline() {
+        let mut s = ConfirmState::delete("x", PendingAction::PermanentDelete(ItemId::new("i1")));
+        assert_eq!(handle_key(&mut s, k(KeyCode::Char('n'))), ConfirmOutcome::No);
+        assert_eq!(handle_key(&mut s, k(KeyCode::Esc)), ConfirmOutcome::No);
+    }
+
+    #[test]
+    fn enter_confirms() {
+        let mut s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
+        assert_eq!(handle_key(&mut s, k(KeyCode::Enter)), ConfirmOutcome::Yes);
+    }
+}
