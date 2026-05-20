@@ -253,7 +253,9 @@ mod tests {
     fn trash_filter_shows_only_deleted() {
         let items = vec![fake_del("1", "Live", false), fake_del("2", "Trashed", true)];
         let s = MainState::new(items, TreeWidget::from_data(&[], &[]));
-        let only_trash: Vec<&VaultItemSummary> = s.all_items.iter()
+        let only_trash: Vec<&VaultItemSummary> = s
+            .all_items
+            .iter()
             .filter(|i| pass_tree_filter(i, &ItemFilter::Trash))
             .collect();
         assert_eq!(only_trash.len(), 1);

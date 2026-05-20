@@ -226,7 +226,11 @@ impl TreeWidget {
     /// Update the Trash node's label with a count (or plain "Trash" when 0).
     pub fn set_trash_count(&mut self, n: usize) {
         if let Some(node) = self.nodes.iter_mut().find(|n| n.kind == NodeKind::Trash) {
-            node.label = if n == 0 { "Trash".into() } else { format!("Trash ({n})") };
+            node.label = if n == 0 {
+                "Trash".into()
+            } else {
+                format!("Trash ({n})")
+            };
         }
     }
 
@@ -352,7 +356,12 @@ mod tests {
     fn trash_node_present_and_filters_to_trash() {
         let mut t = TreeWidget::from_data(&[], &[]);
         let visible = t.visible_indices().len();
-        for _ in 0..visible { t.handle_key(KeyEvent::new(KeyCode::Char('j'), crossterm::event::KeyModifiers::NONE)); }
+        for _ in 0..visible {
+            t.handle_key(KeyEvent::new(
+                KeyCode::Char('j'),
+                crossterm::event::KeyModifiers::NONE,
+            ));
+        }
         assert_eq!(t.item_filter(), ItemFilter::Trash);
     }
 
@@ -360,8 +369,16 @@ mod tests {
     fn set_trash_count_updates_label() {
         let mut t = TreeWidget::from_data(&[], &[]);
         t.set_trash_count(3);
-        assert!(t.nodes.iter().any(|n| n.kind == NodeKind::Trash && n.label.contains('3')));
+        assert!(
+            t.nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Trash && n.label.contains('3'))
+        );
         t.set_trash_count(0);
-        assert!(t.nodes.iter().any(|n| n.kind == NodeKind::Trash && n.label == "Trash"));
+        assert!(
+            t.nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Trash && n.label == "Trash")
+        );
     }
 }

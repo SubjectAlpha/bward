@@ -25,7 +25,10 @@ use tokio_stream::StreamExt as _;
 
 use crate::app::{MainState, Pane, Screen, handle_search_key};
 use crate::screens::{agent_died, kind_picker, login, main as main_screen, mfa, setup, unlock};
-use crate::widgets::{DetailState, FieldKey, FormAction, FormState, ItemFilter, Toast, TotpDisplay, TreeAction, TreeWidget};
+use crate::widgets::{
+    DetailState, FieldKey, FormAction, FormState, ItemFilter, Toast, TotpDisplay, TreeAction,
+    TreeWidget,
+};
 
 pub async fn run_tui(
     socket_path: PathBuf,
@@ -97,7 +100,9 @@ async fn decide_initial_screen(stream: &mut UnixStream) -> Result<Screen> {
     }
 }
 
-async fn fetch_tree_data(stream: &mut UnixStream) -> Result<(Vec<bward_core::Folder>, Vec<bward_core::Organization>)> {
+async fn fetch_tree_data(
+    stream: &mut UnixStream,
+) -> Result<(Vec<bward_core::Folder>, Vec<bward_core::Organization>)> {
     write_message(stream, &Request::ListFolders).await?;
     let folders = match read_message::<_, Response>(stream).await? {
         Response::Folders(v) => v,
@@ -246,7 +251,10 @@ fn render_screen(f: &mut ratatui::prelude::Frame<'_>, screen: &Screen) {
         Screen::Main(s) => main_screen::render(f, s),
         Screen::AgentDied(s) => agent_died::render(f, s),
         Screen::KindPicker(s) => kind_picker::render(f, s),
-        Screen::Form(s) => { let area = f.area(); crate::widgets::form::render(f, area, s); }
+        Screen::Form(s) => {
+            let area = f.area();
+            crate::widgets::form::render(f, area, s);
+        }
     }
 }
 
@@ -596,18 +604,31 @@ async fn handle_main(
             }
             Ok(Transition::Stay)
         }
-        Char('a') => Ok(Transition::Goto(Screen::KindPicker(kind_picker::KindPickerState::new()))),
+        Char('a') => Ok(Transition::Goto(Screen::KindPicker(
+            kind_picker::KindPickerState::new(),
+        ))),
         Char('E') => {
             let in_trash = state.tree.item_filter() == ItemFilter::Trash;
             if in_trash {
                 state.toast = Some(Toast::warn("restore before editing"));
                 return Ok(Transition::Stay);
             }
-            let Some(item) = state.selected_item().cloned() else { return Ok(Transition::Stay); };
-            write_message(stream, &Request::GetItem { item_id: item.id.clone() }).await?;
+            let Some(item) = state.selected_item().cloned() else {
+                return Ok(Transition::Stay);
+            };
+            write_message(
+                stream,
+                &Request::GetItem {
+                    item_id: item.id.clone(),
+                },
+            )
+            .await?;
             let draft = match read_message::<_, Response>(stream).await? {
                 Response::ItemDraft(d) => *d,
-                Response::Error(e) => { state.toast = Some(Toast::error(format!("edit: {e}"))); return Ok(Transition::Stay); }
+                Response::Error(e) => {
+                    state.toast = Some(Toast::error(format!("edit: {e}")));
+                    return Ok(Transition::Stay);
+                }
                 other => anyhow::bail!("unexpected GetItem response: {other:?}"),
             };
             let (folders, orgs) = fetch_tree_data(stream).await?;
@@ -685,7 +706,9 @@ async fn handle_kind_picker(
 ) -> Result<Transition> {
     match kind_picker::handle_key(state, key) {
         kind_picker::KindPickerAction::None => Ok(Transition::Stay),
-        kind_picker::KindPickerAction::Cancel => Ok(Transition::Goto(Screen::Main(load_main(stream).await?))),
+        kind_picker::KindPickerAction::Cancel => {
+            Ok(Transition::Goto(Screen::Main(load_main(stream).await?)))
+        }
         kind_picker::KindPickerAction::Choose(kind) => {
             let (folders, orgs) = fetch_tree_data(stream).await?;
             let form = FormState::new(kind, &folders, &orgs);
@@ -709,12 +732,18 @@ async fn handle_form(
         FormAction::Submit => {
             let draft = match state.to_draft() {
                 Ok(d) => d,
-                Err(e) => { state.error = Some(e); return Ok(Transition::Stay); }
+                Err(e) => {
+                    state.error = Some(e);
+                    return Ok(Transition::Stay);
+                }
             };
             let is_create = matches!(state.mode, FormMode::Create);
             let req = match &state.mode {
                 FormMode::Create => Request::CreateItem { draft },
-                FormMode::Edit(id) => Request::UpdateItem { item_id: id.clone(), draft },
+                FormMode::Edit(id) => Request::UpdateItem {
+                    item_id: id.clone(),
+                    draft,
+                },
             };
             write_message(stream, &req).await?;
             match read_message::<_, Response>(stream).await? {
@@ -723,7 +752,10 @@ async fn handle_form(
                     main.toast = Some(Toast::info(if is_create { "created" } else { "saved" }));
                     Ok(Transition::Goto(Screen::Main(main)))
                 }
-                Response::Error(e) => { state.error = Some(e); Ok(Transition::Stay) }
+                Response::Error(e) => {
+                    state.error = Some(e);
+                    Ok(Transition::Stay)
+                }
                 other => anyhow::bail!("unexpected mutation response: {other:?}"),
             }
         }
