@@ -2,6 +2,7 @@
 
 pub mod detail;
 pub mod form;
+pub mod spinner;
 pub mod text_input;
 pub mod toast;
 pub mod tree;
