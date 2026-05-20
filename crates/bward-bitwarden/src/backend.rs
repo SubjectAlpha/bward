@@ -360,6 +360,14 @@ impl Backend for BitwardenBackend {
         }
     }
 
+    async fn forget(&mut self) -> CoreResult<()> {
+        // Best-effort removal — a missing file is fine (already forgotten).
+        let _ = std::fs::remove_file(&self.paths.session);
+        let _ = std::fs::remove_file(&self.paths.vault);
+        self.state = State::LoggedOut;
+        Ok(())
+    }
+
     async fn sync(&mut self) -> CoreResult<()> {
         let State::Unlocked {
             tokens,

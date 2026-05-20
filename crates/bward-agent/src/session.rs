@@ -297,6 +297,21 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
+        Request::ForgetAccount => {
+            let mut g = backend.lock().await;
+            let result = match g.forget().await {
+                Ok(()) => match std::fs::remove_file(&config.path) {
+                    Ok(()) => Ok(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(e) => Err(e.to_string()),
+                },
+                Err(e) => Err(e.to_string()),
+            };
+            match result {
+                Ok(()) => (Response::Ok, false),
+                Err(e) => (Response::Error(e), false),
+            }
+        }
         Request::HasCachedVault => {
             let paths = bward_bitwarden::store::StorePaths::default_xdg();
             let has = bward_bitwarden::backend::BitwardenBackend::has_cached_vault(&paths);
@@ -532,6 +547,67 @@ mod tests {
             .unwrap();
         assert_eq!(written.server_url, "https://x");
         assert_eq!(written.email, "me@y");
+    }
+
+    #[tokio::test]
+    async fn forget_account_deletes_config_and_resets_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let act = activity();
+        // Seed a config file so we can prove ForgetAccount removes it.
+        bward_core::Config {
+            server_url: "https://x".into(),
+            email: "me@y".into(),
+            auto_lock_minutes: 15,
+            device_identifier: None,
+        }
+        .save_to(&config.path)
+        .unwrap();
+        assert!(config.path.exists());
+
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+        write_message(&mut client, &Request::ForgetAccount)
+            .await
+            .unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert_eq!(resp, Response::Ok);
+        drop(client);
+        let _ = task.await.unwrap();
+
+        assert!(!config.path.exists(), "config should be deleted");
+        assert_eq!(
+            backend.lock().await.state(),
+            bward_core::BackendState::LoggedOut
+        );
+    }
+
+    #[tokio::test]
+    async fn forget_account_is_ok_when_no_config_exists() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let act = activity();
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+        write_message(&mut client, &Request::ForgetAccount)
+            .await
+            .unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert_eq!(resp, Response::Ok);
+        drop(client);
+        let _ = task.await.unwrap();
     }
 
     #[tokio::test]

@@ -13,6 +13,8 @@ pub struct LoginState {
     pub email: String,
     pub password: TextInput,
     pub error: Option<String>,
+    /// True while awaiting y/n confirmation of a remove-account request.
+    pub confirm_forget: bool,
 }
 
 impl LoginState {
@@ -21,6 +23,7 @@ impl LoginState {
             email,
             password: TextInput::new(true),
             error: None,
+            confirm_forget: false,
         }
     }
 }
@@ -29,12 +32,26 @@ impl LoginState {
 pub enum LoginAction {
     None,
     Submit { password: String },
+    ForgetAccount,
     Abort,
 }
 
 pub fn handle_key(state: &mut LoginState, key: KeyEvent) -> LoginAction {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         return LoginAction::Abort;
+    }
+    if state.confirm_forget {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => return LoginAction::ForgetAccount,
+            _ => {
+                state.confirm_forget = false;
+                return LoginAction::None;
+            }
+        }
+    }
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
+        state.confirm_forget = true;
+        return LoginAction::None;
     }
     if key.code == KeyCode::Enter {
         if state.password.value().is_empty() {
@@ -77,10 +94,18 @@ pub fn render(f: &mut Frame<'_>, state: &LoginState) {
     f.render_widget(Paragraph::new("Master password"), pw_row[0]);
     state.password.render_into(pw_row[1], f, true);
 
-    if let Some(err) = &state.error {
+    if state.confirm_forget {
+        f.render_widget(
+            Paragraph::new("Remove this account and forget all local data? (y/N)"),
+            rows[3],
+        );
+    } else if let Some(err) = &state.error {
         f.render_widget(Paragraph::new(err.clone()), rows[3]);
     }
-    f.render_widget(Paragraph::new("Enter to log in · ^C to abort"), rows[4]);
+    f.render_widget(
+        Paragraph::new("Enter to log in · ^D remove account · ^C to abort"),
+        rows[4],
+    );
 }
 
 #[cfg(test)]
@@ -129,5 +154,35 @@ mod tests {
     fn password_is_masked() {
         let s = LoginState::new("me@x".into());
         assert!(s.password.mask);
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    #[test]
+    fn ctrl_d_arms_forget_confirmation() {
+        let mut s = LoginState::new("me@x".into());
+        let act = handle_key(&mut s, ctrl('d'));
+        assert_eq!(act, LoginAction::None);
+        assert!(s.confirm_forget);
+    }
+
+    #[test]
+    fn confirming_forget_returns_action() {
+        let mut s = LoginState::new("me@x".into());
+        handle_key(&mut s, ctrl('d'));
+        let act = handle_key(&mut s, k(KeyCode::Char('y')));
+        assert_eq!(act, LoginAction::ForgetAccount);
+    }
+
+    #[test]
+    fn declining_forget_cancels_and_does_not_type() {
+        let mut s = LoginState::new("me@x".into());
+        handle_key(&mut s, ctrl('d'));
+        let act = handle_key(&mut s, k(KeyCode::Char('n')));
+        assert_eq!(act, LoginAction::None);
+        assert!(!s.confirm_forget);
+        assert!(s.password.value().is_empty());
     }
 }

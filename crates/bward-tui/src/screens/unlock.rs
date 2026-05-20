@@ -13,6 +13,8 @@ use crate::widgets::TextInput;
 pub struct UnlockState {
     pub password: TextInput,
     pub error: Option<String>,
+    /// True while awaiting y/n confirmation of a remove-account request.
+    pub confirm_forget: bool,
 }
 
 impl UnlockState {
@@ -20,6 +22,7 @@ impl UnlockState {
         Self {
             password: TextInput::new(true),
             error: None,
+            confirm_forget: false,
         }
     }
 }
@@ -28,12 +31,26 @@ impl UnlockState {
 pub enum UnlockAction {
     None,
     Submit { password: String },
+    ForgetAccount,
     Abort,
 }
 
 pub fn handle_key(state: &mut UnlockState, key: KeyEvent) -> UnlockAction {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         return UnlockAction::Abort;
+    }
+    if state.confirm_forget {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => return UnlockAction::ForgetAccount,
+            _ => {
+                state.confirm_forget = false;
+                return UnlockAction::None;
+            }
+        }
+    }
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
+        state.confirm_forget = true;
+        return UnlockAction::None;
     }
     if key.code == KeyCode::Enter {
         if state.password.value().is_empty() {
@@ -76,10 +93,18 @@ pub fn render(f: &mut Frame<'_>, state: &UnlockState) {
     f.render_widget(Paragraph::new("Master password"), pw_row[0]);
     state.password.render_into(pw_row[1], f, true);
 
-    if let Some(err) = &state.error {
+    if state.confirm_forget {
+        f.render_widget(
+            Paragraph::new("Remove this account and forget all local data? (y/N)"),
+            rows[3],
+        );
+    } else if let Some(err) = &state.error {
         f.render_widget(Paragraph::new(err.clone()), rows[3]);
     }
-    f.render_widget(Paragraph::new("Enter to unlock · ^C to abort"), rows[4]);
+    f.render_widget(
+        Paragraph::new("Enter to unlock · ^D remove account · ^C to abort"),
+        rows[4],
+    );
 }
 
 #[cfg(test)]
@@ -122,5 +147,29 @@ mod tests {
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
         );
         assert_eq!(act, UnlockAction::Abort);
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    #[test]
+    fn ctrl_d_arms_forget_then_y_confirms() {
+        let mut s = UnlockState::new();
+        let armed = handle_key(&mut s, ctrl('d'));
+        assert_eq!(armed, UnlockAction::None);
+        assert!(s.confirm_forget);
+        let act = handle_key(&mut s, k(KeyCode::Char('y')));
+        assert_eq!(act, UnlockAction::ForgetAccount);
+    }
+
+    #[test]
+    fn declining_forget_cancels_without_typing() {
+        let mut s = UnlockState::new();
+        handle_key(&mut s, ctrl('d'));
+        let act = handle_key(&mut s, k(KeyCode::Char('n')));
+        assert_eq!(act, UnlockAction::None);
+        assert!(!s.confirm_forget);
+        assert!(s.password.value().is_empty());
     }
 }

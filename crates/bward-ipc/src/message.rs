@@ -66,6 +66,9 @@ pub enum Request {
     DeleteItem {
         item_id: ItemId,
     },
+    /// Wipe the configured account: deletes config + cached vault/session and
+    /// resets the backend to LoggedOut. Used by the "remove account" flow.
+    ForgetAccount,
     Shutdown,
 }
 
@@ -186,6 +189,14 @@ mod tests {
         let req = Request::DeleteItem {
             item_id: ItemId::new("c1"),
         };
+        let json = serde_json::to_string(&req).unwrap();
+        let back: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
+    }
+
+    #[test]
+    fn forget_account_request_roundtrips() {
+        let req = Request::ForgetAccount;
         let json = serde_json::to_string(&req).unwrap();
         let back: Request = serde_json::from_str(&json).unwrap();
         assert_eq!(back, req);

@@ -13,6 +13,10 @@ pub trait Backend: Send {
     async fn lock(&mut self);
     async fn sync(&mut self) -> Result<()>;
 
+    /// Forget the current account: drop any cached vault/session and reset to
+    /// the LoggedOut state. Idempotent — safe to call when already logged out.
+    async fn forget(&mut self) -> Result<()>;
+
     fn state(&self) -> BackendState;
     fn items(&self) -> &[VaultItem];
     fn folders(&self) -> &[Folder];

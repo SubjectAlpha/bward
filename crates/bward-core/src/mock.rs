@@ -228,6 +228,11 @@ impl Backend for MockBackend {
         self.state = BackendState::Locked;
     }
 
+    async fn forget(&mut self) -> Result<()> {
+        self.state = BackendState::LoggedOut;
+        Ok(())
+    }
+
     async fn sync(&mut self) -> Result<()> {
         Ok(())
     }

@@ -299,6 +299,19 @@ async fn handle_setup(
     }
 }
 
+/// Wipe the configured account and return to the setup screen so the user can
+/// re-enter a server + email from scratch.
+async fn forget_account(stream: &mut UnixStream) -> Result<Transition> {
+    write_message(stream, &Request::ForgetAccount).await?;
+    match read_message::<_, Response>(stream).await? {
+        Response::Ok => Ok(Transition::Goto(
+            Screen::Setup(setup::SetupState::default()),
+        )),
+        Response::Error(e) => anyhow::bail!("agent: {e}"),
+        other => anyhow::bail!("unexpected ForgetAccount response: {other:?}"),
+    }
+}
+
 async fn handle_login(
     state: &mut login::LoginState,
     key: crossterm::event::KeyEvent,
@@ -307,6 +320,7 @@ async fn handle_login(
     match login::handle_key(state, key) {
         login::LoginAction::None => Ok(Transition::Stay),
         login::LoginAction::Abort => Ok(Transition::Quit),
+        login::LoginAction::ForgetAccount => forget_account(stream).await,
         login::LoginAction::Submit { password } => {
             write_message(
                 stream,
@@ -380,6 +394,7 @@ async fn handle_unlock(
     match unlock::handle_key(state, key) {
         unlock::UnlockAction::None => Ok(Transition::Stay),
         unlock::UnlockAction::Abort => Ok(Transition::Quit),
+        unlock::UnlockAction::ForgetAccount => forget_account(stream).await,
         unlock::UnlockAction::Submit { password } => {
             write_message(stream, &Request::Unlock { password }).await?;
             match read_message::<_, Response>(stream).await? {
