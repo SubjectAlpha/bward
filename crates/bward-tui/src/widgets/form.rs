@@ -88,6 +88,70 @@ impl FormState {
     pub fn field_mut(&mut self, key: FieldId) -> Option<&mut FieldInput> {
         self.fields.iter_mut().find(|f| f.key == key).map(|f| &mut f.input)
     }
+
+    /// Validate and fold the fields into an `ItemDraft`. `Err` carries a
+    /// user-facing message (currently only "name is required").
+    pub fn to_draft(&self) -> Result<ItemDraft, String> {
+        let name = self.text(FieldId::Name).unwrap_or_default();
+        if name.trim().is_empty() {
+            return Err("name is required".into());
+        }
+        let notes = self.text(FieldId::Notes);
+        let folder = match self.choice(FieldId::Folder) {
+            Some(ChoiceValue::Folder(id)) => Some(id.clone()),
+            _ => None,
+        };
+        let org = match self.choice(FieldId::Org) {
+            Some(ChoiceValue::Org(id)) => Some(id.clone()),
+            _ => None,
+        };
+        let favorite = matches!(self.choice(FieldId::Favorite), Some(ChoiceValue::Bool(true)));
+
+        let data = match self.kind {
+            ItemKind::Login => ItemDraftData::Login(LoginDraft {
+                username: self.text(FieldId::Username),
+                password: self.text(FieldId::Password),
+                totp: self.text(FieldId::Totp),
+                uris: self.text(FieldId::Uri).into_iter().collect(),
+            }),
+            ItemKind::Note => ItemDraftData::Note,
+            ItemKind::Card => ItemDraftData::Card(CardDraft {
+                cardholder: self.text(FieldId::Cardholder),
+                brand: self.text(FieldId::Brand),
+                number: self.text(FieldId::CardNumber),
+                exp_month: self.text(FieldId::ExpMonth),
+                exp_year: self.text(FieldId::ExpYear),
+                cvv: self.text(FieldId::Cvv),
+            }),
+            ItemKind::Identity => ItemDraftData::Identity(IdentityDraft {
+                title: self.text(FieldId::Title),
+                first_name: self.text(FieldId::FirstName),
+                last_name: self.text(FieldId::LastName),
+                email: self.text(FieldId::Email),
+                phone: self.text(FieldId::Phone),
+                address: self.text(FieldId::Address),
+            }),
+        };
+
+        Ok(ItemDraft { name, kind: self.kind, folder, org, notes, favorite, data })
+    }
+
+    /// Trimmed-empty -> None text value of a Text/Masked/Multiline field.
+    fn text(&self, key: FieldId) -> Option<String> {
+        let raw = match self.field(key)? {
+            FieldInput::Text(ti) | FieldInput::Masked(ti) => ti.value().to_string(),
+            FieldInput::Multiline(s) => s.clone(),
+            FieldInput::Choice { .. } => return None,
+        };
+        if raw.is_empty() { None } else { Some(raw) }
+    }
+
+    fn choice(&self, key: FieldId) -> Option<&ChoiceValue> {
+        match self.field(key)? {
+            FieldInput::Choice { options, selected } => options.get(*selected).map(|(_, v)| v),
+            _ => None,
+        }
+    }
 }
 
 fn kind_label(kind: ItemKind) -> &'static str {
@@ -286,5 +350,114 @@ mod tests {
             _ => panic!("expected Name text field"),
         }
         assert!(state.field(FieldId::Password).is_none());
+    }
+
+    fn set_text(state: &mut FormState, key: FieldId, value: &str) {
+        match state.field_mut(key) {
+            Some(FieldInput::Text(ti)) | Some(FieldInput::Masked(ti)) => {
+                *ti = TextInput::with_value(value, ti.mask);
+            }
+            Some(FieldInput::Multiline(s)) => *s = value.to_string(),
+            _ => panic!("not a text field: {key:?}"),
+        }
+    }
+    fn set_choice(state: &mut FormState, key: FieldId, want: &ChoiceValue) {
+        if let Some(FieldInput::Choice { options, selected }) = state.field_mut(key) {
+            *selected = options.iter().position(|(_, v)| v == want).expect("option present");
+        } else {
+            panic!("not a choice: {key:?}");
+        }
+    }
+
+    #[test]
+    fn to_draft_empty_name_errors() {
+        let s = FormState::new(ItemKind::Login, &folders(), &orgs());
+        assert!(s.to_draft().is_err());
+    }
+
+    #[test]
+    fn to_draft_login_folds_fields() {
+        let mut s = FormState::new(ItemKind::Login, &folders(), &orgs());
+        set_text(&mut s, FieldId::Name, "Google");
+        set_text(&mut s, FieldId::Username, "me");
+        set_text(&mut s, FieldId::Password, "pw");
+        set_text(&mut s, FieldId::Uri, "https://g.com");
+        set_choice(&mut s, FieldId::Folder, &ChoiceValue::Folder(FolderId("f2".into())));
+        set_choice(&mut s, FieldId::Favorite, &ChoiceValue::Bool(true));
+        let d = s.to_draft().unwrap();
+        assert_eq!(d.name, "Google");
+        assert_eq!(d.kind, ItemKind::Login);
+        assert_eq!(d.folder, Some(FolderId("f2".into())));
+        assert_eq!(d.org, None);
+        assert!(d.favorite);
+        match d.data {
+            ItemDraftData::Login(l) => {
+                assert_eq!(l.username, Some("me".into()));
+                assert_eq!(l.password, Some("pw".into()));
+                assert_eq!(l.totp, None);
+                assert_eq!(l.uris, vec!["https://g.com".to_string()]);
+            }
+            _ => panic!("wrong variant"),
+        }
+    }
+
+    #[test]
+    fn to_draft_login_empty_uri_is_empty_vec() {
+        let mut s = FormState::new(ItemKind::Login, &folders(), &orgs());
+        set_text(&mut s, FieldId::Name, "x");
+        let d = s.to_draft().unwrap();
+        match d.data {
+            ItemDraftData::Login(l) => assert!(l.uris.is_empty()),
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn to_draft_note_body_goes_to_notes() {
+        let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
+        set_text(&mut s, FieldId::Name, "Codes");
+        set_text(&mut s, FieldId::Notes, "1111-2222");
+        let d = s.to_draft().unwrap();
+        assert!(matches!(d.data, ItemDraftData::Note));
+        assert_eq!(d.notes, Some("1111-2222".into()));
+    }
+
+    #[test]
+    fn to_draft_card_and_identity_fold() {
+        let mut c = FormState::new(ItemKind::Card, &folders(), &orgs());
+        set_text(&mut c, FieldId::Name, "Visa");
+        set_text(&mut c, FieldId::CardNumber, "4111");
+        set_text(&mut c, FieldId::Cvv, "123");
+        let d = c.to_draft().unwrap();
+        match d.data {
+            ItemDraftData::Card(card) => {
+                assert_eq!(card.number, Some("4111".into()));
+                assert_eq!(card.cvv, Some("123".into()));
+                assert_eq!(card.brand, None);
+            }
+            _ => panic!(),
+        }
+
+        let mut i = FormState::new(ItemKind::Identity, &folders(), &orgs());
+        set_text(&mut i, FieldId::Name, "Me");
+        set_text(&mut i, FieldId::FirstName, "John");
+        set_text(&mut i, FieldId::Address, "1 Main St");
+        let d = i.to_draft().unwrap();
+        match d.data {
+            ItemDraftData::Identity(id) => {
+                assert_eq!(id.first_name, Some("John".into()));
+                assert_eq!(id.address, Some("1 Main St".into()));
+                assert_eq!(id.email, None);
+            }
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn to_draft_empty_notes_is_none_for_login() {
+        let mut s = FormState::new(ItemKind::Login, &folders(), &orgs());
+        set_text(&mut s, FieldId::Name, "x");
+        let d = s.to_draft().unwrap();
+        assert_eq!(d.notes, None);
     }
 }
