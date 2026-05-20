@@ -20,6 +20,8 @@ pub trait Backend: Send {
 
     async fn totp_code(&self, item_id: &ItemId) -> Result<Option<TotpCode>>;
 
+    async fn get_item(&self, id: &ItemId) -> Result<crate::types::ItemDraft>;
+
     async fn create_item(&mut self, draft: &crate::types::ItemDraft) -> Result<()>;
     async fn update_item(&mut self, id: &ItemId, draft: &crate::types::ItemDraft) -> Result<()>;
     async fn soft_delete_item(&mut self, id: &ItemId) -> Result<()>;

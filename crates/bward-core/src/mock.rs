@@ -13,7 +13,6 @@ pub struct MockBackend {
     folders: Vec<Folder>,
     orgs: Vec<Organization>,
     pending_mfa: bool,
-    trashed: Vec<VaultItem>,
 }
 
 impl Default for MockBackend {
@@ -28,7 +27,6 @@ impl MockBackend {
             folders: Vec::new(),
             orgs: Vec::new(),
             pending_mfa: false,
-            trashed: Vec::new(),
         }
     }
 
@@ -108,7 +106,6 @@ impl MockBackend {
             folders: vec![personal, work, shared],
             orgs: vec![acme_org],
             pending_mfa: false,
-            trashed: Vec::new(),
         }
     }
 }
@@ -207,9 +204,16 @@ impl Backend for MockBackend {
         Ok(Some(TotpCode { code: "482913".into(), expires_at_unix: 9_999_999_999, period_seconds: 30 }))
     }
 
+    async fn get_item(&self, id: &ItemId) -> Result<ItemDraft> {
+        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
+        self.items.iter().find(|i| &i.summary.id == id)
+            .map(|i| i.to_draft())
+            .ok_or_else(|| Error::ItemNotFound(id.0.clone()))
+    }
+
     async fn create_item(&mut self, draft: &ItemDraft) -> Result<()> {
         if self.state != BackendState::Unlocked { return Err(Error::Locked); }
-        let id = ItemId::new(format!("mock-{}", self.items.len() + self.trashed.len() + 1));
+        let id = ItemId::new(format!("mock-{}", self.items.len() + 1));
         self.items.push(draft_to_vault_item(id, draft));
         Ok(())
     }
@@ -224,28 +228,25 @@ impl Backend for MockBackend {
 
     async fn soft_delete_item(&mut self, id: &ItemId) -> Result<()> {
         if self.state != BackendState::Unlocked { return Err(Error::Locked); }
-        let pos = self.items.iter().position(|i| &i.summary.id == id)
+        let item = self.items.iter_mut().find(|i| &i.summary.id == id)
             .ok_or_else(|| Error::ItemNotFound(id.0.clone()))?;
-        let item = self.items.remove(pos);
-        self.trashed.push(item);
+        item.summary.deleted = true;
         Ok(())
     }
 
     async fn restore_item(&mut self, id: &ItemId) -> Result<()> {
         if self.state != BackendState::Unlocked { return Err(Error::Locked); }
-        let pos = self.trashed.iter().position(|i| &i.summary.id == id)
+        let item = self.items.iter_mut().find(|i| &i.summary.id == id && i.summary.deleted)
             .ok_or_else(|| Error::ItemNotFound(id.0.clone()))?;
-        let item = self.trashed.remove(pos);
-        self.items.push(item);
+        item.summary.deleted = false;
         Ok(())
     }
 
     async fn delete_item(&mut self, id: &ItemId) -> Result<()> {
         if self.state != BackendState::Unlocked { return Err(Error::Locked); }
-        let before = self.items.len() + self.trashed.len();
+        let before = self.items.len();
         self.items.retain(|i| &i.summary.id != id);
-        self.trashed.retain(|i| &i.summary.id != id);
-        if self.items.len() + self.trashed.len() == before {
+        if self.items.len() == before {
             return Err(Error::ItemNotFound(id.0.clone()));
         }
         Ok(())
@@ -315,22 +316,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn soft_delete_then_restore() {
+    async fn soft_delete_then_restore_uses_deleted_flag() {
         let mut m = MockBackend::unlocked_with_fixtures();
         let id = m.items()[0].summary.id.clone();
         m.soft_delete_item(&id).await.unwrap();
-        assert!(!m.items().iter().any(|i| i.summary.id == id));
+        let it = m.items().iter().find(|i| i.summary.id == id).unwrap();
+        assert!(it.summary.deleted);
         m.restore_item(&id).await.unwrap();
-        assert!(m.items().iter().any(|i| i.summary.id == id));
+        let it = m.items().iter().find(|i| i.summary.id == id).unwrap();
+        assert!(!it.summary.deleted);
     }
 
     #[tokio::test]
     async fn delete_item_removes_permanently() {
         let mut m = MockBackend::unlocked_with_fixtures();
         let id = m.items()[0].summary.id.clone();
+        m.soft_delete_item(&id).await.unwrap();
         m.delete_item(&id).await.unwrap();
         assert!(!m.items().iter().any(|i| i.summary.id == id));
         assert!(m.restore_item(&id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn get_item_returns_matching_draft() {
+        let m = MockBackend::unlocked_with_fixtures();
+        let id = ItemId::new("i-google");
+        let d = m.get_item(&id).await.unwrap();
+        assert_eq!(d.name, "Google");
+        match d.data {
+            ItemDraftData::Login(l) => assert_eq!(l.password, Some("hunter2".into())),
+            _ => panic!("wrong variant"),
+        }
+    }
+
+    #[tokio::test]
+    async fn get_item_unknown_id_errors() {
+        let m = MockBackend::unlocked_with_fixtures();
+        assert!(m.get_item(&ItemId::new("nope")).await.is_err());
     }
 
     #[tokio::test]
