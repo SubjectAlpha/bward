@@ -402,6 +402,17 @@ impl Backend for BitwardenBackend {
         Ok(None)
     }
 
+    async fn get_item(&self, id: &ItemId) -> CoreResult<bward_core::ItemDraft> {
+        match &self.state {
+            State::Unlocked { items, .. } => items
+                .iter()
+                .find(|i| &i.summary.id == id)
+                .map(|i| i.to_draft())
+                .ok_or_else(|| CoreError::ItemNotFound(id.0.clone())),
+            _ => Err(CoreError::Locked),
+        }
+    }
+
     async fn create_item(&mut self, draft: &bward_core::ItemDraft) -> CoreResult<()> {
         let (access_token, refresh_token, req) = match &self.state {
             State::Unlocked { tokens, user_key, org_keys, .. } => {
