@@ -21,13 +21,13 @@ async fn login_success_returns_tokens() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/identity/connect/token"))
-        .respond_with(ResponseTemplate::new(200)
-            .set_body_json(serde_json::json!({
-                "access_token": "access-xyz",
-                "refresh_token": "refresh-abc",
-                "expires_in": 3600
-            })))
-        .mount(&server).await;
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": "access-xyz",
+            "refresh_token": "refresh-abc",
+            "expires_in": 3600
+        })))
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     match client.login_password(req()).await.unwrap() {
@@ -45,16 +45,20 @@ async fn login_mfa_required_returns_providers() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/identity/connect/token"))
-        .respond_with(ResponseTemplate::new(400)
-            .set_body_json(serde_json::json!({
-                "error": "invalid_grant",
-                "TwoFactorProviders": { "0": {}, "1": {} }
-            })))
-        .mount(&server).await;
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+            "TwoFactorProviders": { "0": {}, "1": {} }
+        })))
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     match client.login_password(req()).await.unwrap() {
-        LoginOutcome::MfaRequired { providers, captcha_required, captcha_bypass_token } => {
+        LoginOutcome::MfaRequired {
+            providers,
+            captcha_required,
+            captcha_bypass_token,
+        } => {
             assert!(providers.contains(&MfaProvider::Authenticator));
             assert!(providers.contains(&MfaProvider::Email));
             assert!(!captcha_required);
@@ -69,12 +73,12 @@ async fn login_invalid_grant_is_error() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/identity/connect/token"))
-        .respond_with(ResponseTemplate::new(400)
-            .set_body_json(serde_json::json!({
-                "error": "invalid_grant",
-                "ErrorModel": { "Message": "username or password is incorrect" }
-            })))
-        .mount(&server).await;
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+            "ErrorModel": { "Message": "username or password is incorrect" }
+        })))
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     let err = client.login_password(req()).await.unwrap_err();
@@ -89,12 +93,12 @@ async fn login_captcha_required() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/identity/connect/token"))
-        .respond_with(ResponseTemplate::new(400)
-            .set_body_json(serde_json::json!({
-                "error": "invalid_grant",
-                "HCaptcha_SiteKey": "site-key-xyz"
-            })))
-        .mount(&server).await;
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+            "HCaptcha_SiteKey": "site-key-xyz"
+        })))
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     let err = client.login_password(req()).await.unwrap_err();
@@ -106,14 +110,14 @@ async fn submit_mfa_success_returns_tokens() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/identity/connect/token"))
-        .respond_with(ResponseTemplate::new(200)
-            .set_body_json(serde_json::json!({
-                "access_token": "a",
-                "refresh_token": "r",
-                "expires_in": 3600,
-                "TwoFactorToken": "trust-me-token"
-            })))
-        .mount(&server).await;
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": "a",
+            "refresh_token": "r",
+            "expires_in": 3600,
+            "TwoFactorToken": "trust-me-token"
+        })))
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     let mfa = MfaRequest {
@@ -133,12 +137,12 @@ async fn submit_mfa_wrong_code_returns_mfa_error() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/identity/connect/token"))
-        .respond_with(ResponseTemplate::new(400)
-            .set_body_json(serde_json::json!({
-                "error": "invalid_grant",
-                "TwoFactorProviders": { "0": {} }
-            })))
-        .mount(&server).await;
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+            "TwoFactorProviders": { "0": {} }
+        })))
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     let mfa = MfaRequest {
@@ -158,13 +162,13 @@ async fn refresh_success_returns_new_tokens() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/identity/connect/token"))
-        .respond_with(ResponseTemplate::new(200)
-            .set_body_json(serde_json::json!({
-                "access_token": "new-access",
-                "refresh_token": "new-refresh",
-                "expires_in": 3600
-            })))
-        .mount(&server).await;
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": "new-access",
+            "refresh_token": "new-refresh",
+            "expires_in": 3600
+        })))
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     let tokens = client.refresh("old-refresh").await.unwrap();
@@ -178,7 +182,8 @@ async fn refresh_expired_returns_unauthorized() {
     Mock::given(method("POST"))
         .and(path("/identity/connect/token"))
         .respond_with(ResponseTemplate::new(401).set_body_string("expired"))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     let err = client.refresh("dead").await.unwrap_err();

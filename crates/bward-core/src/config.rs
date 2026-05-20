@@ -18,7 +18,9 @@ pub struct Config {
     pub device_identifier: Option<String>,
 }
 
-fn default_auto_lock_minutes() -> u32 { 15 }
+fn default_auto_lock_minutes() -> u32 {
+    15
+}
 
 impl Config {
     /// Path to the user config file. Honors `$XDG_CONFIG_HOME`,
@@ -61,13 +63,23 @@ impl Config {
                 s.push(".tmp");
                 path.with_file_name(s)
             }
-            None => return Err(Error::Backend(format!("invalid config path: {}", path.display()))),
+            None => {
+                return Err(Error::Backend(format!(
+                    "invalid config path: {}",
+                    path.display()
+                )));
+            }
         };
         std::fs::write(&tmp, body)
             .map_err(|e| Error::Backend(format!("write {}: {e}", tmp.display())))?;
         set_file_mode_600(&tmp)?;
-        std::fs::rename(&tmp, path)
-            .map_err(|e| Error::Backend(format!("rename {} → {}: {e}", tmp.display(), path.display())))?;
+        std::fs::rename(&tmp, path).map_err(|e| {
+            Error::Backend(format!(
+                "rename {} → {}: {e}",
+                tmp.display(),
+                path.display()
+            ))
+        })?;
         Ok(())
     }
 
@@ -100,10 +112,14 @@ fn set_file_mode_600(p: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn set_dir_mode_700(_p: &Path) -> Result<()> { Ok(()) }
+fn set_dir_mode_700(_p: &Path) -> Result<()> {
+    Ok(())
+}
 
 #[cfg(not(unix))]
-fn set_file_mode_600(_p: &Path) -> Result<()> { Ok(()) }
+fn set_file_mode_600(_p: &Path) -> Result<()> {
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {
@@ -149,10 +165,7 @@ mod tests {
     fn auto_lock_minutes_defaults_when_missing_from_file() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("c.toml");
-        std::fs::write(
-            &path,
-            "server_url = \"x\"\nemail = \"y\"\n",
-        ).unwrap();
+        std::fs::write(&path, "server_url = \"x\"\nemail = \"y\"\n").unwrap();
         let cfg = Config::load_from(&path).unwrap().unwrap();
         assert_eq!(cfg.auto_lock_minutes, 15);
     }
@@ -193,7 +206,7 @@ mod tests {
         };
         cfg.save_to(&path).unwrap();
         let id1 = cfg.ensure_device_id(&path).unwrap();
-        assert_eq!(id1.len(), 36);  // UUID hyphenated
+        assert_eq!(id1.len(), 36); // UUID hyphenated
         assert_eq!(cfg.device_identifier.as_deref(), Some(id1.as_str()));
 
         // Reload from disk; field is present.

@@ -1,9 +1,9 @@
 //! Snapshot tests for the detail widget across item kinds + states.
 
 use bward_core::{ItemId, ItemKind, VaultItemSummary};
-use bward_tui::widgets::{detail, DetailState, FieldKey, TotpDisplay};
-use ratatui::backend::TestBackend;
+use bward_tui::widgets::{DetailState, FieldKey, TotpDisplay, detail};
 use ratatui::Terminal;
+use ratatui::backend::TestBackend;
 
 fn login_item() -> VaultItemSummary {
     VaultItemSummary {
@@ -66,7 +66,9 @@ fn login_masked_default() {
 fn login_revealed_with_totp() {
     let mut state = DetailState::default();
     state.revealed = true;
-    state.cached_secrets.insert(FieldKey::Password, "hunter2".into());
+    state
+        .cached_secrets
+        .insert(FieldKey::Password, "hunter2".into());
     state.totp_display = Some(TotpDisplay {
         code: "482913".into(),
         seconds_remaining: 18,

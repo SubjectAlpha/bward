@@ -8,8 +8,12 @@ pub struct MockClipboard {
 }
 
 impl MockClipboard {
-    pub fn new() -> Self { Self::default() }
-    pub fn calls(&self) -> Vec<(Targets, String)> { self.log.lock().unwrap().clone() }
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn calls(&self) -> Vec<(Targets, String)> {
+        self.log.lock().unwrap().clone()
+    }
 }
 
 impl Clipboard for MockClipboard {

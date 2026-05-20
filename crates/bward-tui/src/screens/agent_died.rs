@@ -28,7 +28,9 @@ pub fn handle_key(_state: &mut AgentDiedState, key: KeyEvent) -> AgentDiedAction
 pub fn render(f: &mut Frame<'_>, state: &AgentDiedState) {
     let area = centered(60, 9, f.area());
     f.render_widget(Clear, area);
-    let block = Block::default().borders(Borders::ALL).title("Agent disconnected");
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title("Agent disconnected");
     let inner = block.inner(area);
     f.render_widget(block, area);
 
@@ -44,7 +46,10 @@ pub fn render(f: &mut Frame<'_>, state: &AgentDiedState) {
             Constraint::Length(1),
         ])
         .split(inner);
-    f.render_widget(Paragraph::new(format!("Reason: {}", state.reason)).alignment(Alignment::Left), rows[1]);
+    f.render_widget(
+        Paragraph::new(format!("Reason: {}", state.reason)).alignment(Alignment::Left),
+        rows[1],
+    );
     f.render_widget(Paragraph::new("R  Relaunch agent and reconnect"), rows[3]);
     f.render_widget(Paragraph::new("Q  Quit"), rows[4]);
 }
@@ -74,7 +79,9 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn k(c: char) -> KeyEvent { KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE) }
+    fn k(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
+    }
 
     #[test]
     fn r_returns_relaunch() {

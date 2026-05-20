@@ -16,8 +16,14 @@ type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum KdfParams {
-    Pbkdf2 { iterations: u32 },
-    Argon2id { iterations: u32, memory_kib: u32, parallelism: u32 },
+    Pbkdf2 {
+        iterations: u32,
+    },
+    Argon2id {
+        iterations: u32,
+        memory_kib: u32,
+        parallelism: u32,
+    },
 }
 
 /// Derive the 32-byte master key from password + email using the account's KDF.
@@ -39,14 +45,20 @@ pub fn derive_master_key(
                 email_lower.as_bytes(),
                 *iterations,
                 &mut out,
-            ).map_err(|e| CryptoError::Kdf(format!("pbkdf2: {e}")))?;
+            )
+            .map_err(|e| CryptoError::Kdf(format!("pbkdf2: {e}")))?;
         }
-        KdfParams::Argon2id { iterations, memory_kib, parallelism } => {
+        KdfParams::Argon2id {
+            iterations,
+            memory_kib,
+            parallelism,
+        } => {
             let salt = Sha256::digest(email_lower.as_bytes());
             let params = Params::new(*memory_kib, *iterations, *parallelism, Some(32))
                 .map_err(|e| CryptoError::Kdf(format!("argon2 params: {e}")))?;
             let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-            argon.hash_password_into(password.as_bytes(), salt.as_slice(), &mut out)
+            argon
+                .hash_password_into(password.as_bytes(), salt.as_slice(), &mut out)
                 .map_err(|e| CryptoError::Kdf(format!("argon2: {e}")))?;
         }
     }
@@ -57,18 +69,15 @@ pub fn derive_master_key(
 /// Compute the master-password hash that gets base64'd and sent to the server.
 /// PBKDF2-HMAC-SHA256(master_key, password.as_bytes(), iterations, 32 B).
 /// Bitwarden uses `iterations = 1` for this step.
-pub fn master_password_hash(
-    master_key: &MasterKey,
-    password: &str,
-    iterations: u32,
-) -> [u8; 32] {
+pub fn master_password_hash(master_key: &MasterKey, password: &str, iterations: u32) -> [u8; 32] {
     let mut out = [0u8; 32];
     pbkdf2::<HmacSha256>(
         master_key.as_bytes(),
         password.as_bytes(),
         iterations,
         &mut out,
-    ).expect("pbkdf2 with valid 32-byte key cannot fail");
+    )
+    .expect("pbkdf2 with valid 32-byte key cannot fail");
     out
 }
 
@@ -80,8 +89,10 @@ pub fn stretch_master_key(master_key: &MasterKey) -> StretchedKey {
         .expect("32-byte PRK is valid for HKDF-SHA256");
     let mut enc = [0u8; 32];
     let mut mac = [0u8; 32];
-    hk.expand(b"enc", &mut enc).expect("32-byte HKDF expand cannot fail");
-    hk.expand(b"mac", &mut mac).expect("32-byte HKDF expand cannot fail");
+    hk.expand(b"enc", &mut enc)
+        .expect("32-byte HKDF expand cannot fail");
+    hk.expand(b"mac", &mut mac)
+        .expect("32-byte HKDF expand cannot fail");
     StretchedKey::new(EncKey::from_bytes(enc), MacKey::from_bytes(mac))
 }
 
@@ -117,7 +128,7 @@ mod tests {
     fn argon2id_derive_is_deterministic() {
         let kdf = KdfParams::Argon2id {
             iterations: 3,
-            memory_kib: 64 * 1024,  // 64 MiB
+            memory_kib: 64 * 1024, // 64 MiB
             parallelism: 4,
         };
         let a = derive_master_key("hunter2", "me@example.com", &kdf).unwrap();

@@ -30,10 +30,16 @@ pub fn aes_cbc_hmac_decrypt(
     mac: &[u8],
 ) -> Result<Vec<u8>, CryptoError> {
     if iv.len() != 16 {
-        return Err(CryptoError::InvalidKeyLength { expected: 16, got: iv.len() });
+        return Err(CryptoError::InvalidKeyLength {
+            expected: 16,
+            got: iv.len(),
+        });
     }
     if mac.len() != 32 {
-        return Err(CryptoError::InvalidKeyLength { expected: 32, got: mac.len() });
+        return Err(CryptoError::InvalidKeyLength {
+            expected: 32,
+            got: mac.len(),
+        });
     }
 
     // 1. HMAC-SHA256 verify: compute over iv || ct, constant-time compare.
@@ -44,8 +50,8 @@ pub fn aes_cbc_hmac_decrypt(
     hmac.verify_slice(mac).map_err(|_| CryptoError::Mac)?;
 
     // 2. AES-256-CBC decrypt with PKCS7 unpad.
-    let cipher = Aes256CbcDec::new_from_slices(enc_key.as_bytes(), iv)
-        .map_err(|_| CryptoError::Decrypt)?;
+    let cipher =
+        Aes256CbcDec::new_from_slices(enc_key.as_bytes(), iv).map_err(|_| CryptoError::Decrypt)?;
     cipher
         .decrypt_padded_vec::<Pkcs7>(ct)
         .map_err(|_| CryptoError::Decrypt)
@@ -78,7 +84,11 @@ pub fn aes_cbc_hmac_encrypt(
     hmac.update(&ct);
     let tag = hmac.finalize().into_bytes().to_vec();
 
-    Ok(EncryptedBlob { ciphertext: ct, mac: tag, iv })
+    Ok(EncryptedBlob {
+        ciphertext: ct,
+        mac: tag,
+        iv,
+    })
 }
 
 #[cfg(test)]
@@ -88,9 +98,12 @@ mod tests {
     // Aes256CbcEnc is now defined at module level; no re-import needed.
 
     /// Build a valid (ct, mac) pair for the given keys + plaintext.
-    fn encrypt_helper(enc_key: &EncKey, mac_key: &MacKey, iv: [u8; 16], pt: &[u8])
-        -> (Vec<u8>, Vec<u8>)
-    {
+    fn encrypt_helper(
+        enc_key: &EncKey,
+        mac_key: &MacKey,
+        iv: [u8; 16],
+        pt: &[u8],
+    ) -> (Vec<u8>, Vec<u8>) {
         let cipher = Aes256CbcEnc::new_from_slices(enc_key.as_bytes(), &iv).unwrap();
         let ct = cipher.encrypt_padded_vec::<Pkcs7>(pt);
         let mut hmac = HmacSha256::new_from_slice(mac_key.as_bytes()).unwrap();
@@ -128,7 +141,13 @@ mod tests {
         let enc = EncKey::from_bytes([0; 32]);
         let mac = MacKey::from_bytes([0; 32]);
         let err = aes_cbc_hmac_decrypt(&enc, &mac, &[0u8; 8], &[], &[0u8; 32]).unwrap_err();
-        assert!(matches!(err, CryptoError::InvalidKeyLength { expected: 16, got: 8 }));
+        assert!(matches!(
+            err,
+            CryptoError::InvalidKeyLength {
+                expected: 16,
+                got: 8
+            }
+        ));
     }
 
     #[test]
@@ -136,7 +155,7 @@ mod tests {
         let enc = EncKey::from_bytes([0x11u8; 32]);
         let mac = MacKey::from_bytes([0x22u8; 32]);
         let iv = [0x33u8; 16];
-        let pt = b"hello bward12345";  // exactly 16 bytes
+        let pt = b"hello bward12345"; // exactly 16 bytes
         let (mut ct, tag) = encrypt_helper(&enc, &mac, iv, pt);
         ct[0] ^= 1;
         let err = aes_cbc_hmac_decrypt(&enc, &mac, &iv, &ct, &tag).unwrap_err();
@@ -150,18 +169,18 @@ mod tests {
         // IV:  000102030405060708090a0b0c0d0e0f
         // Plaintext block: 6bc1bee22e409f96e93d7e117393172a
         // Ciphertext block: f58c4c04d6e5f1ba779eabfb5f7bfbd6
-        use cbc::cipher::{block_padding::NoPadding, BlockModeDecrypt, KeyIvInit};
+        use cbc::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::NoPadding};
 
         type Aes256CbcDecNoPad = cbc::Decryptor<Aes256>;
 
         let key_hex = "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4";
-        let iv_hex  = "000102030405060708090a0b0c0d0e0f";
-        let ct_hex  = "f58c4c04d6e5f1ba779eabfb5f7bfbd6";
-        let pt_hex  = "6bc1bee22e409f96e93d7e117393172a";
+        let iv_hex = "000102030405060708090a0b0c0d0e0f";
+        let ct_hex = "f58c4c04d6e5f1ba779eabfb5f7bfbd6";
+        let pt_hex = "6bc1bee22e409f96e93d7e117393172a";
 
         let key = hex::decode(key_hex).unwrap();
-        let iv  = hex::decode(iv_hex).unwrap();
-        let ct  = hex::decode(ct_hex).unwrap();
+        let iv = hex::decode(iv_hex).unwrap();
+        let ct = hex::decode(ct_hex).unwrap();
         let want_pt = hex::decode(pt_hex).unwrap();
 
         let cipher = Aes256CbcDecNoPad::new_from_slices(&key, &iv).unwrap();
@@ -177,7 +196,8 @@ mod tests {
         // expected: b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7
         let key = [0x0bu8; 20];
         let data = b"Hi There";
-        let want = hex::decode("b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7").unwrap();
+        let want = hex::decode("b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7")
+            .unwrap();
 
         let mut h = HmacSha256::new_from_slice(&key).unwrap();
         h.update(data);
@@ -191,7 +211,8 @@ mod tests {
         let mac = MacKey::from_bytes([0x22u8; 32]);
         let plaintext = b"hello bward \xe2\x80\x94 round trip test";
         let blob = aes_cbc_hmac_encrypt(&enc, &mac, plaintext).unwrap();
-        let recovered = aes_cbc_hmac_decrypt(&enc, &mac, &blob.iv, &blob.ciphertext, &blob.mac).unwrap();
+        let recovered =
+            aes_cbc_hmac_decrypt(&enc, &mac, &blob.iv, &blob.ciphertext, &blob.mac).unwrap();
         assert_eq!(recovered, plaintext);
     }
 
@@ -212,23 +233,25 @@ mod tests {
         // IV:  000102030405060708090a0b0c0d0e0f
         // PT block: 6bc1bee22e409f96e93d7e117393172a
         // CT block: f58c4c04d6e5f1ba779eabfb5f7bfbd6
-        use cbc::cipher::{block_padding::NoPadding, BlockModeEncrypt, KeyIvInit};
+        use cbc::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::NoPadding};
 
         type Aes256CbcEncNoPad = cbc::Encryptor<Aes256>;
 
         let key_hex = "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4";
-        let iv_hex  = "000102030405060708090a0b0c0d0e0f";
-        let pt_hex  = "6bc1bee22e409f96e93d7e117393172a";
+        let iv_hex = "000102030405060708090a0b0c0d0e0f";
+        let pt_hex = "6bc1bee22e409f96e93d7e117393172a";
         let want_ct_hex = "f58c4c04d6e5f1ba779eabfb5f7bfbd6";
 
         let key = hex::decode(key_hex).unwrap();
-        let iv  = hex::decode(iv_hex).unwrap();
-        let pt  = hex::decode(pt_hex).unwrap();
+        let iv = hex::decode(iv_hex).unwrap();
+        let pt = hex::decode(pt_hex).unwrap();
         let want = hex::decode(want_ct_hex).unwrap();
 
         let cipher = Aes256CbcEncNoPad::new_from_slices(&key, &iv).unwrap();
         let mut buf = pt.clone();
-        let ct = cipher.encrypt_padded::<NoPadding>(&mut buf, pt.len()).unwrap();
+        let ct = cipher
+            .encrypt_padded::<NoPadding>(&mut buf, pt.len())
+            .unwrap();
         assert_eq!(ct, &want[..]);
     }
 }

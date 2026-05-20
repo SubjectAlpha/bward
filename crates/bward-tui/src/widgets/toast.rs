@@ -8,7 +8,11 @@ use ratatui::style::{Color, Style};
 use ratatui::widgets::Paragraph;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity { Info, Warn, Error }
+pub enum Severity {
+    Info,
+    Warn,
+    Error,
+}
 
 #[derive(Debug, Clone)]
 pub struct Toast {
@@ -19,25 +23,38 @@ pub struct Toast {
 
 impl Toast {
     pub fn info(msg: impl Into<String>) -> Self {
-        Self { message: msg.into(), expires_at: Instant::now() + Duration::from_secs(5),
-               severity: Severity::Info }
+        Self {
+            message: msg.into(),
+            expires_at: Instant::now() + Duration::from_secs(5),
+            severity: Severity::Info,
+        }
     }
 
     pub fn warn(msg: impl Into<String>) -> Self {
-        Self { message: msg.into(), expires_at: Instant::now() + Duration::from_secs(5),
-               severity: Severity::Warn }
+        Self {
+            message: msg.into(),
+            expires_at: Instant::now() + Duration::from_secs(5),
+            severity: Severity::Warn,
+        }
     }
 
     pub fn error(msg: impl Into<String>) -> Self {
-        Self { message: msg.into(), expires_at: Instant::now() + Duration::from_secs(10),
-               severity: Severity::Error }
+        Self {
+            message: msg.into(),
+            expires_at: Instant::now() + Duration::from_secs(10),
+            severity: Severity::Error,
+        }
     }
 
-    pub fn is_expired(&self) -> bool { Instant::now() >= self.expires_at }
+    pub fn is_expired(&self) -> bool {
+        Instant::now() >= self.expires_at
+    }
 }
 
 pub fn render(f: &mut Frame<'_>, area: Rect, toast: Option<&Toast>) {
-    let Some(t) = toast else { return; };
+    let Some(t) = toast else {
+        return;
+    };
     let color = match t.severity {
         Severity::Info => Color::Reset,
         Severity::Warn => Color::Yellow,

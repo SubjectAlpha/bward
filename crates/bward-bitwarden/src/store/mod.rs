@@ -6,8 +6,8 @@ pub mod vault;
 
 use std::path::{Path, PathBuf};
 
-pub use session::{load_session, save_session, SessionData};
-pub use vault::{load_vault, save_vault, VaultStoreError};
+pub use session::{SessionData, load_session, save_session};
+pub use vault::{VaultStoreError, load_vault, save_vault};
 
 #[derive(Debug, Clone)]
 pub struct StorePaths {

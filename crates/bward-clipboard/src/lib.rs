@@ -23,9 +23,18 @@ pub struct Targets {
 }
 
 impl Targets {
-    pub const BOTH: Self = Self { clipboard: true, primary: true };
-    pub const CLIPBOARD: Self = Self { clipboard: true, primary: false };
-    pub const PRIMARY: Self = Self { clipboard: false, primary: true };
+    pub const BOTH: Self = Self {
+        clipboard: true,
+        primary: true,
+    };
+    pub const CLIPBOARD: Self = Self {
+        clipboard: true,
+        primary: false,
+    };
+    pub const PRIMARY: Self = Self {
+        clipboard: false,
+        primary: true,
+    };
 }
 
 impl fmt::Display for Targets {

@@ -1,5 +1,5 @@
 use bward_core::{BackendState, ItemId, MfaMethod};
-use bward_ipc::{read_message, write_message, Field, Request, Response};
+use bward_ipc::{Field, Request, Response, read_message, write_message};
 use tokio::io::duplex;
 
 #[tokio::test]
@@ -24,7 +24,10 @@ async fn login_request_and_state_response_round_trip() {
 #[tokio::test]
 async fn get_secret_request_round_trip() {
     let (mut client, mut server) = duplex(8192);
-    let req = Request::GetSecret { item_id: ItemId::new("i-google"), field: Field::Password };
+    let req = Request::GetSecret {
+        item_id: ItemId::new("i-google"),
+        field: Field::Password,
+    };
     write_message(&mut client, &req).await.unwrap();
     let got: Request = read_message(&mut server).await.unwrap();
     assert_eq!(got, req);

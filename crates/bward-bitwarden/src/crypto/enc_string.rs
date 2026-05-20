@@ -17,13 +17,13 @@ use crate::crypto::sym::aes_cbc_hmac_decrypt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncStringKind {
-    AesCbc256B64,                       // type 0  — refused
-    AesCbc128HmacSha256B64,             // type 1
-    AesCbc256HmacSha256B64,             // type 2
-    Rsa2048OaepSha256B64,               // type 3
-    Rsa2048OaepSha1B64,                 // type 4
-    Rsa2048OaepSha256HmacSha256B64,     // type 5
-    Rsa2048OaepSha1HmacSha256B64,       // type 6
+    AesCbc256B64,                   // type 0  — refused
+    AesCbc128HmacSha256B64,         // type 1
+    AesCbc256HmacSha256B64,         // type 2
+    Rsa2048OaepSha256B64,           // type 3
+    Rsa2048OaepSha1B64,             // type 4
+    Rsa2048OaepSha256HmacSha256B64, // type 5
+    Rsa2048OaepSha1HmacSha256B64,   // type 6
 }
 
 impl EncStringKind {
@@ -58,32 +58,47 @@ fn b64(s: &str) -> Result<Vec<u8>, CryptoError> {
 impl EncString {
     /// Parse `<type>.<...>` wire format.
     pub fn parse(s: &str) -> Result<Self, CryptoError> {
-        let (id_str, body) = s.split_once('.').ok_or(CryptoError::InvalidEncStringFormat)?;
-        let id: u8 = id_str.parse().map_err(|_| CryptoError::InvalidEncStringFormat)?;
+        let (id_str, body) = s
+            .split_once('.')
+            .ok_or(CryptoError::InvalidEncStringFormat)?;
+        let id: u8 = id_str
+            .parse()
+            .map_err(|_| CryptoError::InvalidEncStringFormat)?;
         let kind = EncStringKind::from_id(id)?;
         let parts: Vec<&str> = body.split('|').collect();
         let (iv, data, mac) = match kind {
             EncStringKind::AesCbc256B64 => {
-                if parts.len() != 2 { return Err(CryptoError::InvalidEncStringFormat); }
+                if parts.len() != 2 {
+                    return Err(CryptoError::InvalidEncStringFormat);
+                }
                 (Some(b64(parts[0])?), b64(parts[1])?, None)
             }
-            EncStringKind::AesCbc128HmacSha256B64
-            | EncStringKind::AesCbc256HmacSha256B64 => {
-                if parts.len() != 3 { return Err(CryptoError::InvalidEncStringFormat); }
+            EncStringKind::AesCbc128HmacSha256B64 | EncStringKind::AesCbc256HmacSha256B64 => {
+                if parts.len() != 3 {
+                    return Err(CryptoError::InvalidEncStringFormat);
+                }
                 (Some(b64(parts[0])?), b64(parts[1])?, Some(b64(parts[2])?))
             }
-            EncStringKind::Rsa2048OaepSha256B64
-            | EncStringKind::Rsa2048OaepSha1B64 => {
-                if parts.len() != 1 { return Err(CryptoError::InvalidEncStringFormat); }
+            EncStringKind::Rsa2048OaepSha256B64 | EncStringKind::Rsa2048OaepSha1B64 => {
+                if parts.len() != 1 {
+                    return Err(CryptoError::InvalidEncStringFormat);
+                }
                 (None, b64(parts[0])?, None)
             }
             EncStringKind::Rsa2048OaepSha256HmacSha256B64
             | EncStringKind::Rsa2048OaepSha1HmacSha256B64 => {
-                if parts.len() != 2 { return Err(CryptoError::InvalidEncStringFormat); }
+                if parts.len() != 2 {
+                    return Err(CryptoError::InvalidEncStringFormat);
+                }
                 (None, b64(parts[0])?, Some(b64(parts[1])?))
             }
         };
-        Ok(Self { kind, data, iv, mac })
+        Ok(Self {
+            kind,
+            data,
+            iv,
+            mac,
+        })
     }
 
     /// Decrypt with a symmetric stretched key (type 2 only).
@@ -92,8 +107,14 @@ impl EncString {
             EncStringKind::AesCbc256B64 => Err(CryptoError::UnsupportedType(0)),
             EncStringKind::AesCbc128HmacSha256B64 => Err(CryptoError::UnsupportedType(1)),
             EncStringKind::AesCbc256HmacSha256B64 => {
-                let iv = self.iv.as_deref().ok_or(CryptoError::InvalidEncStringFormat)?;
-                let mac = self.mac.as_deref().ok_or(CryptoError::InvalidEncStringFormat)?;
+                let iv = self
+                    .iv
+                    .as_deref()
+                    .ok_or(CryptoError::InvalidEncStringFormat)?;
+                let mac = self
+                    .mac
+                    .as_deref()
+                    .ok_or(CryptoError::InvalidEncStringFormat)?;
                 aes_cbc_hmac_decrypt(&key.enc, &key.mac, iv, &self.data, mac)
             }
             _ => Err(CryptoError::UnsupportedType(self.kind_id())),
@@ -106,8 +127,14 @@ impl EncString {
             EncStringKind::AesCbc256B64 => Err(CryptoError::UnsupportedType(0)),
             EncStringKind::AesCbc128HmacSha256B64 => Err(CryptoError::UnsupportedType(1)),
             EncStringKind::AesCbc256HmacSha256B64 => {
-                let iv = self.iv.as_deref().ok_or(CryptoError::InvalidEncStringFormat)?;
-                let mac = self.mac.as_deref().ok_or(CryptoError::InvalidEncStringFormat)?;
+                let iv = self
+                    .iv
+                    .as_deref()
+                    .ok_or(CryptoError::InvalidEncStringFormat)?;
+                let mac = self
+                    .mac
+                    .as_deref()
+                    .ok_or(CryptoError::InvalidEncStringFormat)?;
                 aes_cbc_hmac_decrypt(&key.enc, &key.mac, iv, &self.data, mac)
             }
             _ => Err(CryptoError::UnsupportedType(self.kind_id())),
@@ -118,8 +145,7 @@ impl EncString {
     pub fn decrypt_rsa(&self, private_key_der: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let use_sha256 = matches!(
             self.kind,
-            EncStringKind::Rsa2048OaepSha256B64
-            | EncStringKind::Rsa2048OaepSha256HmacSha256B64,
+            EncStringKind::Rsa2048OaepSha256B64 | EncStringKind::Rsa2048OaepSha256HmacSha256B64,
         );
         match self.kind {
             EncStringKind::Rsa2048OaepSha256B64
@@ -153,10 +179,7 @@ impl EncString {
 
 /// Encrypt `plaintext` with a user-stretched key, producing a Type-2 EncString
 /// (AES-256-CBC + HMAC-SHA256) with a fresh random IV.
-pub fn encrypt_symmetric(
-    key: &StretchedKey,
-    plaintext: &[u8],
-) -> Result<EncString, CryptoError> {
+pub fn encrypt_symmetric(key: &StretchedKey, plaintext: &[u8]) -> Result<EncString, CryptoError> {
     let blob = crate::crypto::sym::aes_cbc_hmac_encrypt(&key.enc, &key.mac, plaintext)?;
     Ok(EncString {
         kind: EncStringKind::AesCbc256HmacSha256B64,
@@ -168,10 +191,7 @@ pub fn encrypt_symmetric(
 
 /// Encrypt `plaintext` with an organization key (same Type-2 format,
 /// different key source).
-pub fn encrypt_with_org(
-    key: &OrgKey,
-    plaintext: &[u8],
-) -> Result<EncString, CryptoError> {
+pub fn encrypt_with_org(key: &OrgKey, plaintext: &[u8]) -> Result<EncString, CryptoError> {
     let blob = crate::crypto::sym::aes_cbc_hmac_encrypt(&key.enc, &key.mac, plaintext)?;
     Ok(EncString {
         kind: EncStringKind::AesCbc256HmacSha256B64,
@@ -190,15 +210,13 @@ impl std::fmt::Display for EncString {
                 let iv = self.iv.as_deref().ok_or(std::fmt::Error)?;
                 write!(f, "0.{}|{}", b64(iv), b64(&self.data))
             }
-            EncStringKind::AesCbc128HmacSha256B64
-            | EncStringKind::AesCbc256HmacSha256B64 => {
+            EncStringKind::AesCbc128HmacSha256B64 | EncStringKind::AesCbc256HmacSha256B64 => {
                 let id = self.kind_id();
                 let iv = self.iv.as_deref().ok_or(std::fmt::Error)?;
                 let mac = self.mac.as_deref().ok_or(std::fmt::Error)?;
                 write!(f, "{}.{}|{}|{}", id, b64(iv), b64(&self.data), b64(mac))
             }
-            EncStringKind::Rsa2048OaepSha256B64
-            | EncStringKind::Rsa2048OaepSha1B64 => {
+            EncStringKind::Rsa2048OaepSha256B64 | EncStringKind::Rsa2048OaepSha1B64 => {
                 let id = self.kind_id();
                 write!(f, "{}.{}", id, b64(&self.data))
             }
@@ -307,8 +325,12 @@ mod tests {
         hmac.update(&ct);
         let tag = hmac.finalize().into_bytes();
 
-        let wire = format!("2.{}|{}|{}",
-            b64_encode(&iv), b64_encode(&ct), b64_encode(&tag));
+        let wire = format!(
+            "2.{}|{}|{}",
+            b64_encode(&iv),
+            b64_encode(&ct),
+            b64_encode(&tag)
+        );
 
         let parsed = EncString::parse(&wire).unwrap();
         let stretched = crate::crypto::keys::StretchedKey::new(enc.clone(), mac_k.clone());
@@ -348,7 +370,8 @@ mod tests {
         let mac = MacKey::from_bytes([0x44u8; 32]);
         let stretched = StretchedKey::new(enc, mac);
         let plaintext = b"hunter2";
-        let encrypted = crate::crypto::enc_string::encrypt_symmetric(&stretched, plaintext).unwrap();
+        let encrypted =
+            crate::crypto::enc_string::encrypt_symmetric(&stretched, plaintext).unwrap();
         assert_eq!(encrypted.kind, EncStringKind::AesCbc256HmacSha256B64);
         let recovered = encrypted.decrypt_symmetric(&stretched).unwrap();
         assert_eq!(recovered, plaintext);
@@ -381,7 +404,8 @@ mod tests {
             EncKey::from_bytes([0x77u8; 32]),
             MacKey::from_bytes([0x88u8; 32]),
         );
-        let encrypted = crate::crypto::enc_string::encrypt_symmetric(&stretched, b"secret").unwrap();
+        let encrypted =
+            crate::crypto::enc_string::encrypt_symmetric(&stretched, b"secret").unwrap();
         let wire = format!("{}", encrypted);
         assert!(wire.starts_with("2."));
         let parsed = EncString::parse(&wire).unwrap();

@@ -23,7 +23,9 @@ where
 {
     let body = serde_json::to_vec(msg)?;
     let len = u32::try_from(body.len()).map_err(|_| CodecError::FrameTooLarge(u32::MAX))?;
-    if len > MAX_FRAME_BYTES { return Err(CodecError::FrameTooLarge(len)); }
+    if len > MAX_FRAME_BYTES {
+        return Err(CodecError::FrameTooLarge(len));
+    }
     w.write_all(&len.to_le_bytes()).await?;
     w.write_all(&body).await?;
     w.flush().await?;
@@ -42,7 +44,9 @@ where
         Err(e) => return Err(e.into()),
     }
     let len = u32::from_le_bytes(len_buf);
-    if len > MAX_FRAME_BYTES { return Err(CodecError::FrameTooLarge(len)); }
+    if len > MAX_FRAME_BYTES {
+        return Err(CodecError::FrameTooLarge(len));
+    }
     let mut body = vec![0u8; len as usize];
     r.read_exact(&mut body).await?;
     Ok(serde_json::from_slice(&body)?)

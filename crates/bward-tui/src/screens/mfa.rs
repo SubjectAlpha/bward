@@ -19,14 +19,20 @@ pub struct MfaState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field { Method, Code, Trust }
+pub enum Field {
+    Method,
+    Code,
+    Trust,
+}
 
 impl MfaState {
     pub fn new(mut methods: Vec<MfaMethod>) -> Self {
         if methods.is_empty() {
             methods.push(MfaMethod::Totp);
         }
-        let method_idx = methods.iter().position(|m| matches!(m, MfaMethod::Totp))
+        let method_idx = methods
+            .iter()
+            .position(|m| matches!(m, MfaMethod::Totp))
             .unwrap_or(0);
         Self {
             methods,
@@ -38,13 +44,19 @@ impl MfaState {
         }
     }
 
-    pub fn selected_method(&self) -> MfaMethod { self.methods[self.method_idx] }
+    pub fn selected_method(&self) -> MfaMethod {
+        self.methods[self.method_idx]
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum MfaAction {
     None,
-    Submit { code: String, method: MfaMethod, trust_device: bool },
+    Submit {
+        code: String,
+        method: MfaMethod,
+        trust_device: bool,
+    },
     Abort,
 }
 
@@ -56,15 +68,17 @@ pub fn handle_key(state: &mut MfaState, key: KeyEvent) -> MfaAction {
         KeyCode::Tab => {
             state.focus = match state.focus {
                 Field::Method => Field::Code,
-                Field::Code   => Field::Trust,
-                Field::Trust  => Field::Method,
+                Field::Code => Field::Trust,
+                Field::Trust => Field::Method,
             };
             MfaAction::None
         }
         KeyCode::Left | KeyCode::Right if state.focus == Field::Method => {
             if state.methods.len() > 1 {
                 state.method_idx = match key.code {
-                    KeyCode::Left  => (state.method_idx + state.methods.len() - 1) % state.methods.len(),
+                    KeyCode::Left => {
+                        (state.method_idx + state.methods.len() - 1) % state.methods.len()
+                    }
                     KeyCode::Right => (state.method_idx + 1) % state.methods.len(),
                     _ => state.method_idx,
                 };
@@ -105,24 +119,38 @@ pub fn render(f: &mut Frame<'_>, state: &MfaState) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),  // method line
-            Constraint::Length(1),  // code line
-            Constraint::Length(1),  // trust line
-            Constraint::Length(1),  // spacer
-            Constraint::Length(1),  // error
-            Constraint::Length(1),  // help
+            Constraint::Length(1), // method line
+            Constraint::Length(1), // code line
+            Constraint::Length(1), // trust line
+            Constraint::Length(1), // spacer
+            Constraint::Length(1), // error
+            Constraint::Length(1), // help
         ])
         .split(inner);
 
-    let method_str: String = state.methods.iter().enumerate()
+    let method_str: String = state
+        .methods
+        .iter()
+        .enumerate()
         .map(|(i, m)| {
-            let marker = if i == state.method_idx { "(•)" } else { "( )" };
-            let name = match m { MfaMethod::Totp => "TOTP", MfaMethod::Email => "Email" };
+            let marker = if i == state.method_idx {
+                "(•)"
+            } else {
+                "( )"
+            };
+            let name = match m {
+                MfaMethod::Totp => "TOTP",
+                MfaMethod::Email => "Email",
+            };
             format!("{marker} {name}")
         })
         .collect::<Vec<_>>()
         .join("   ");
-    let method_label = if state.focus == Field::Method { "Method >" } else { "Method  " };
+    let method_label = if state.focus == Field::Method {
+        "Method >"
+    } else {
+        "Method  "
+    };
     f.render_widget(
         Paragraph::new(format!("{method_label} {method_str}")),
         rows[0],
@@ -133,10 +161,16 @@ pub fn render(f: &mut Frame<'_>, state: &MfaState) {
         .constraints([Constraint::Length(9), Constraint::Min(1)])
         .split(rows[1]);
     f.render_widget(Paragraph::new("Code"), code_row[0]);
-    state.code.render_into(code_row[1], f, state.focus == Field::Code);
+    state
+        .code
+        .render_into(code_row[1], f, state.focus == Field::Code);
 
     let check = if state.trust_device { "[x]" } else { "[ ]" };
-    let trust_label = if state.focus == Field::Trust { ">" } else { " " };
+    let trust_label = if state.focus == Field::Trust {
+        ">"
+    } else {
+        " "
+    };
     f.render_widget(
         Paragraph::new(format!("{trust_label} {check} Trust this device")),
         rows[2],
@@ -156,7 +190,9 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+    fn k(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
 
     #[test]
     fn totp_is_default_when_offered() {
@@ -171,11 +207,14 @@ mod tests {
             handle_key(&mut s, k(KeyCode::Char(c)));
         }
         let act = handle_key(&mut s, k(KeyCode::Enter));
-        assert_eq!(act, MfaAction::Submit {
-            code: "482913".into(),
-            method: MfaMethod::Totp,
-            trust_device: false,
-        });
+        assert_eq!(
+            act,
+            MfaAction::Submit {
+                code: "482913".into(),
+                method: MfaMethod::Totp,
+                trust_device: false,
+            }
+        );
     }
 
     #[test]
@@ -196,7 +235,7 @@ mod tests {
         handle_key(&mut s, k(KeyCode::Right));
         assert_eq!(s.method_idx, 1);
         handle_key(&mut s, k(KeyCode::Right));
-        assert_eq!(s.method_idx, 0);  // wraps
+        assert_eq!(s.method_idx, 0); // wraps
     }
 
     #[test]
@@ -210,7 +249,10 @@ mod tests {
     #[test]
     fn ctrl_c_aborts() {
         let mut s = MfaState::new(vec![MfaMethod::Totp]);
-        let act = handle_key(&mut s, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        let act = handle_key(
+            &mut s,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        );
         assert_eq!(act, MfaAction::Abort);
     }
 

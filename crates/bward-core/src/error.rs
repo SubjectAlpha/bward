@@ -35,7 +35,10 @@ mod tests {
 
     #[test]
     fn field_missing_displays_both_parts() {
-        let e = Error::FieldMissing { item: "x".into(), field: "y".into() };
+        let e = Error::FieldMissing {
+            item: "x".into(),
+            field: "y".into(),
+        };
         assert_eq!(format!("{e}"), "field y not present on item x");
     }
 

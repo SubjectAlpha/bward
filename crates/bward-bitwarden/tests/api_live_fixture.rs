@@ -22,7 +22,7 @@ use bward_bitwarden::api::{
     ApiClient, LoginOutcome, MfaProvider, MfaRequest, PasswordLoginRequest,
 };
 use bward_bitwarden::crypto::{
-    derive_master_key, master_password_hash, stretch_master_key, EncString,
+    EncString, derive_master_key, master_password_hash, stretch_master_key,
 };
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -39,7 +39,9 @@ struct LiveFixture {
 
 fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests").join("fixtures").join("api-live.json")
+        .join("tests")
+        .join("fixtures")
+        .join("api-live.json")
 }
 
 #[tokio::test]
@@ -55,13 +57,11 @@ async fn live_login_sync_decrypt_one_item() {
     let client = ApiClient::new(&fx.server_url, uuid::Uuid::new_v4().to_string()).unwrap();
 
     // 1. Prelogin → KDF params.
-    let prelogin = client.prelogin(&fx.email).await
-        .expect("prelogin failed");
+    let prelogin = client.prelogin(&fx.email).await.expect("prelogin failed");
     let kdf = prelogin.to_kdf_params().expect("kdf params");
 
     // 2. Derive master key + master_password_hash.
-    let mk = derive_master_key(&fx.master_password, &fx.email, &kdf)
-        .expect("derive master key");
+    let mk = derive_master_key(&fx.master_password, &fx.email, &kdf).expect("derive master key");
     let pw_hash = master_password_hash(&mk, &fx.master_password, 1).to_vec();
 
     // 3. Login.
@@ -74,20 +74,25 @@ async fn live_login_sync_decrypt_one_item() {
     let tokens = match client.login_password(req).await.expect("login_password") {
         LoginOutcome::Tokens(t) => t,
         LoginOutcome::MfaRequired { providers, .. } => {
-            let totp_secret = fx.totp_secret.as_deref()
+            let totp_secret = fx
+                .totp_secret
+                .as_deref()
                 .expect("MFA required but no totp_secret in fixture");
             if !providers.contains(&MfaProvider::Authenticator) {
                 panic!("server demanded MFA but Authenticator (TOTP) is not offered");
             }
             let code = totp_now(totp_secret).expect("totp generation");
-            client.submit_mfa(MfaRequest {
-                email: fx.email.clone(),
-                master_password_hash: pw_hash,
-                kdf,
-                code,
-                provider: MfaProvider::Authenticator,
-                trust_device: false,
-            }).await.expect("submit_mfa")
+            client
+                .submit_mfa(MfaRequest {
+                    email: fx.email.clone(),
+                    master_password_hash: pw_hash,
+                    kdf,
+                    code,
+                    provider: MfaProvider::Authenticator,
+                    trust_device: false,
+                })
+                .await
+                .expect("submit_mfa")
         }
     };
 
@@ -98,15 +103,28 @@ async fn live_login_sync_decrypt_one_item() {
     let stretched = stretch_master_key(&mk);
     let mut found = false;
     for cipher in &sync.ciphers {
-        let parsed = match EncString::parse(&cipher.name) { Ok(p) => p, Err(_) => continue };
-        let bytes = match parsed.decrypt_symmetric(&stretched) { Ok(b) => b, Err(_) => continue };
-        let name = match String::from_utf8(bytes) { Ok(s) => s, Err(_) => continue };
+        let parsed = match EncString::parse(&cipher.name) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        let bytes = match parsed.decrypt_symmetric(&stretched) {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        let name = match String::from_utf8(bytes) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
         if name == fx.expected_cipher_name_decrypts_to {
             found = true;
             break;
         }
     }
-    assert!(found, "no cipher decrypted to '{}'", fx.expected_cipher_name_decrypts_to);
+    assert!(
+        found,
+        "no cipher decrypted to '{}'",
+        fx.expected_cipher_name_decrypts_to
+    );
 }
 
 /// Minimal TOTP-RFC6238 generator using HMAC-SHA1 over the current 30s window.
@@ -118,7 +136,11 @@ fn totp_now(secret_base32: &str) -> Result<String, String> {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let key = base32_decode(secret_base32).ok_or_else(|| "bad base32".to_string())?;
-    let counter = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 30;
+    let counter = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        / 30;
     let counter_be = counter.to_be_bytes();
 
     let tag = hmac_sha1_raw(&key, &counter_be);
@@ -155,7 +177,10 @@ fn hmac_sha1_raw(key: &[u8], msg: &[u8]) -> [u8; 20] {
     }
 
     let inner = Sha1::new().chain_update(&ipad).chain_update(msg).finalize();
-    let outer = Sha1::new().chain_update(&opad).chain_update(&inner).finalize();
+    let outer = Sha1::new()
+        .chain_update(&opad)
+        .chain_update(&inner)
+        .finalize();
     outer.into()
 }
 
@@ -164,7 +189,11 @@ fn base32_decode(s: &str) -> Option<Vec<u8>> {
     let mut buf = 0u32;
     let mut bits = 0u32;
     let mut out = Vec::new();
-    for c in s.chars().map(|c| c.to_ascii_uppercase()).filter(|c| *c != '=' && *c != ' ') {
+    for c in s
+        .chars()
+        .map(|c| c.to_ascii_uppercase())
+        .filter(|c| *c != '=' && *c != ' ')
+    {
         let i = ALPHABET.iter().position(|&a| a as char == c)? as u32;
         buf = (buf << 5) | i;
         bits += 5;

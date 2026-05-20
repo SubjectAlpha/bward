@@ -15,8 +15,8 @@ pub fn generate(secret_base32: &str, unix_seconds: u64) -> Result<String, TotpEr
     let counter = unix_seconds / 30;
     let counter_be = counter.to_be_bytes();
 
-    let mut mac = <Hmac<Sha1> as hmac::KeyInit>::new_from_slice(&key)
-        .map_err(|_| TotpError::BadSecret)?;
+    let mut mac =
+        <Hmac<Sha1> as hmac::KeyInit>::new_from_slice(&key).map_err(|_| TotpError::BadSecret)?;
     mac.update(&counter_be);
     let tag = mac.finalize().into_bytes();
     let offset = (tag[19] & 0x0f) as usize;
@@ -37,7 +37,11 @@ fn base32_decode(s: &str) -> Option<Vec<u8>> {
     let mut buf = 0u32;
     let mut bits = 0u32;
     let mut out = Vec::new();
-    for c in s.chars().map(|c| c.to_ascii_uppercase()).filter(|c| *c != '=' && *c != ' ') {
+    for c in s
+        .chars()
+        .map(|c| c.to_ascii_uppercase())
+        .filter(|c| *c != '=' && *c != ' ')
+    {
         let i = ALPHABET.iter().position(|&a| a as char == c)? as u32;
         buf = (buf << 5) | i;
         bits += 5;

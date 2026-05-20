@@ -28,9 +28,11 @@ async fn login_then_mfa_then_sync_against_wiremock() {
     // prelogin — PBKDF2 with low iterations for fast test.
     Mock::given(method("POST"))
         .and(path("/api/accounts/prelogin"))
-        .respond_with(ResponseTemplate::new(200)
-            .set_body_json(json!({ "kdf": 0, "kdfIterations": 100 })))
-        .mount(&server).await;
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "kdf": 0, "kdfIterations": 100 })),
+        )
+        .mount(&server)
+        .await;
 
     // First token call: MFA required.
     let token_mfa_required = Mock::given(method("POST"))
@@ -40,19 +42,28 @@ async fn login_then_mfa_then_sync_against_wiremock() {
             "TwoFactorProviders": { "0": {} }
         })))
         .expect(1)
-        .mount_as_scoped(&server).await;
+        .mount_as_scoped(&server)
+        .await;
 
     let tmp = TempDir::new().unwrap();
-    let mut backend = BitwardenBackend::new(&server.uri(), "me@example.com", paths_in(&tmp), "test-uuid".into())
-        .unwrap();
+    let mut backend = BitwardenBackend::new(
+        &server.uri(),
+        "me@example.com",
+        paths_in(&tmp),
+        "test-uuid".into(),
+    )
+    .unwrap();
 
-    let outcome = backend.login("me@example.com", "correct-horse", &server.uri()).await.unwrap();
+    let outcome = backend
+        .login("me@example.com", "correct-horse", &server.uri())
+        .await
+        .unwrap();
     match outcome {
         LoginOutcome::MfaRequired(methods) => assert!(methods.contains(&MfaMethod::Totp)),
         other => panic!("expected MfaRequired, got {other:?}"),
     }
     assert_eq!(backend.state(), BackendState::LoggedOut);
-    drop(token_mfa_required);  // expectation verified
+    drop(token_mfa_required); // expectation verified
 
     // Second token call: MFA success returns valid-looking tokens.
     Mock::given(method("POST"))
@@ -62,7 +73,8 @@ async fn login_then_mfa_then_sync_against_wiremock() {
             "refresh_token": "rt-1",
             "expires_in": 3600
         })))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     // Sync: minimal response with unparseable Profile.Key.
     let sync_body = json!({
@@ -75,10 +87,14 @@ async fn login_then_mfa_then_sync_against_wiremock() {
     Mock::given(method("GET"))
         .and(path("/api/sync"))
         .respond_with(ResponseTemplate::new(200).set_body_json(sync_body))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     // submit_mfa proceeds through wire happily but fails at user-key decrypt.
-    let err = backend.submit_mfa("000000", MfaMethod::Totp).await.unwrap_err();
+    let err = backend
+        .submit_mfa("000000", MfaMethod::Totp)
+        .await
+        .unwrap_err();
     // Accept any error variant — we only assert we got an error, not a panic.
     let _ = err;
 }
@@ -103,12 +119,19 @@ async fn has_cached_vault_returns_false_for_empty_dir() {
 async fn create_item_errors_when_locked() {
     let tmp = TempDir::new().unwrap();
     let mut backend = BitwardenBackend::new(
-        "https://placeholder.invalid", "me@example.com", paths_in(&tmp), "uuid".into(),
-    ).unwrap();
+        "https://placeholder.invalid",
+        "me@example.com",
+        paths_in(&tmp),
+        "uuid".into(),
+    )
+    .unwrap();
     let draft = bward_core::ItemDraft {
         name: "x".into(),
         kind: bward_core::ItemKind::Login,
-        folder: None, org: None, notes: None, favorite: false,
+        folder: None,
+        org: None,
+        notes: None,
+        favorite: false,
         data: bward_core::ItemDraftData::Login(bward_core::LoginDraft::default()),
     };
     let err = backend.create_item(&draft).await.unwrap_err();

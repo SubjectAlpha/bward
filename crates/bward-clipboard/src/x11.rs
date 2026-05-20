@@ -18,7 +18,8 @@ impl X11Clipboard {
 impl Clipboard for X11Clipboard {
     fn copy(&mut self, text: &str, targets: Targets) -> Result<(), ClipboardError> {
         if targets.clipboard {
-            self.inner.set_text(text.to_string())
+            self.inner
+                .set_text(text.to_string())
                 .map_err(|e| ClipboardError::Other(format!("set CLIPBOARD: {e}")))?;
         }
         if targets.primary {
@@ -40,12 +41,16 @@ fn xclip_set_primary(text: &str) -> Result<(), ClipboardError> {
             _ => ClipboardError::Other(format!("spawn xclip: {e}")),
         })?;
     {
-        let stdin = child.stdin.as_mut()
+        let stdin = child
+            .stdin
+            .as_mut()
             .ok_or_else(|| ClipboardError::Other("xclip stdin missing".into()))?;
-        stdin.write_all(text.as_bytes())
+        stdin
+            .write_all(text.as_bytes())
             .map_err(|e| ClipboardError::Other(format!("write xclip: {e}")))?;
     }
-    let status = child.wait()
+    let status = child
+        .wait()
         .map_err(|e| ClipboardError::Other(format!("wait xclip: {e}")))?;
     if !status.success() {
         return Err(ClipboardError::Other(format!("xclip exited with {status}")));

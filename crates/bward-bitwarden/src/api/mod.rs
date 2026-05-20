@@ -39,12 +39,17 @@ impl ApiClient {
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(ApiError::Network)?;
-        Ok(Self { http, server_url, device_identifier })
+        Ok(Self {
+            http,
+            server_url,
+            device_identifier,
+        })
     }
 
     /// Join a path onto the configured server URL.
     pub(crate) fn url(&self, path: &str) -> Result<url::Url, ApiError> {
-        self.server_url.join(path)
+        self.server_url
+            .join(path)
             .map_err(|e| ApiError::BadServerUrl(format!("join {path}: {e}")))
     }
 }

@@ -34,5 +34,7 @@ mod tests {
     use super::*;
 
     // Compile-time check: the trait is object-safe.
-    fn _box_it(b: Box<dyn Backend>) -> Box<dyn Backend> { b }
+    fn _box_it(b: Box<dyn Backend>) -> Box<dyn Backend> {
+        b
+    }
 }

@@ -26,7 +26,11 @@ pub struct ConfirmState {
 
 impl ConfirmState {
     pub fn delete(prompt: impl Into<String>, action: PendingAction) -> Self {
-        Self { prompt: prompt.into(), action, pending_form: None }
+        Self {
+            prompt: prompt.into(),
+            action,
+            pending_form: None,
+        }
     }
     pub fn discard(form: FormState) -> Self {
         Self {
@@ -54,13 +58,19 @@ pub fn handle_key(_state: &ConfirmState, key: KeyEvent) -> ConfirmOutcome {
 
 pub fn render(f: &mut Frame<'_>, state: &ConfirmState) {
     let area = f.area();
-    let outer = Block::default().borders(Borders::ALL).title("bward · confirm");
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .title("bward · confirm");
     let inner = outer.inner(area);
     f.render_widget(outer, area);
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Length(1), Constraint::Length(1)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
         .split(inner);
     f.render_widget(Paragraph::new(state.prompt.as_str()), rows[0]);
     f.render_widget(Paragraph::new("y: yes   n: no"), rows[2]);
@@ -70,7 +80,9 @@ pub fn render(f: &mut Frame<'_>, state: &ConfirmState) {
 mod tests {
     use super::*;
     use crossterm::event::KeyModifiers;
-    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+    fn k(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
 
     #[test]
     fn y_confirms() {

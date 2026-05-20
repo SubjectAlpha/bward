@@ -21,8 +21,9 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_env("BWARD_LOG")
-            .unwrap_or_else(|_| EnvFilter::new("info")))
+        .with_env_filter(
+            EnvFilter::try_from_env("BWARD_LOG").unwrap_or_else(|_| EnvFilter::new("info")),
+        )
         .with_writer(std::io::stderr)
         .init();
 
@@ -36,10 +37,7 @@ async fn main() -> Result<()> {
     } else {
         let store_paths = StorePaths::default_xdg();
         if BitwardenBackend::has_cached_vault(&store_paths) {
-            Box::new(
-                BitwardenBackend::from_cache(store_paths)
-                    .context("loading cached vault")?,
-            )
+            Box::new(BitwardenBackend::from_cache(store_paths).context("loading cached vault")?)
         } else {
             // No cache: agent starts in LoggedOut state. The TUI walks the
             // user through Setup → Login; login() receives real server/email
@@ -54,7 +52,8 @@ async fn main() -> Result<()> {
                 // ephemeral anyway.
                 uuid::Uuid::new_v4().to_string()
             };
-            let server = cfg_opt.as_ref()
+            let server = cfg_opt
+                .as_ref()
                 .map(|c| c.server_url.as_str())
                 .unwrap_or("https://placeholder.invalid");
             let email = cfg_opt.as_ref().map(|c| c.email.as_str()).unwrap_or("");

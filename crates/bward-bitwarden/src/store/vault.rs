@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::api::types::SyncResponse;
 use crate::crypto::CryptoError;
-use crate::store::{envelope, ensure_parent_dir, set_file_mode_600};
+use crate::store::{ensure_parent_dir, envelope, set_file_mode_600};
 
 #[derive(Debug, thiserror::Error)]
 pub enum VaultStoreError {
@@ -40,7 +40,9 @@ pub fn load_vault(path: &Path, password: &str) -> Result<SyncResponse, VaultStor
 }
 
 fn sibling_tempfile(path: &Path) -> std::path::PathBuf {
-    let name = path.file_name().map(|s| s.to_os_string())
+    let name = path
+        .file_name()
+        .map(|s| s.to_os_string())
         .unwrap_or_else(|| std::ffi::OsString::from("file"));
     let mut tmp = std::ffi::OsString::from(".");
     tmp.push(&name);

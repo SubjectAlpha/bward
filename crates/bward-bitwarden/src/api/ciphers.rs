@@ -11,10 +11,13 @@ impl ApiClient {
         req: &CipherRequest,
     ) -> Result<Cipher, ApiError> {
         let url = self.url("/api/ciphers")?;
-        let resp = self.http.post(url)
+        let resp = self
+            .http
+            .post(url)
             .bearer_auth(access_token)
             .json(req)
-            .send().await?;
+            .send()
+            .await?;
         parse_cipher_response(resp).await
     }
 
@@ -26,53 +29,54 @@ impl ApiClient {
         req: &CipherRequest,
     ) -> Result<Cipher, ApiError> {
         let url = self.url(&format!("/api/ciphers/{id}"))?;
-        let resp = self.http.put(url)
+        let resp = self
+            .http
+            .put(url)
             .bearer_auth(access_token)
             .json(req)
-            .send().await?;
+            .send()
+            .await?;
         parse_cipher_response(resp).await
     }
 
     /// PUT /api/ciphers/{id}/delete — soft-delete (move to trash).
-    pub async fn soft_delete_cipher(
-        &self,
-        access_token: &str,
-        id: &str,
-    ) -> Result<(), ApiError> {
+    pub async fn soft_delete_cipher(&self, access_token: &str, id: &str) -> Result<(), ApiError> {
         let url = self.url(&format!("/api/ciphers/{id}/delete"))?;
         let resp = self.http.put(url).bearer_auth(access_token).send().await?;
         empty_ok(resp).await
     }
 
     /// PUT /api/ciphers/{id}/restore — restore from trash.
-    pub async fn restore_cipher(
-        &self,
-        access_token: &str,
-        id: &str,
-    ) -> Result<(), ApiError> {
+    pub async fn restore_cipher(&self, access_token: &str, id: &str) -> Result<(), ApiError> {
         let url = self.url(&format!("/api/ciphers/{id}/restore"))?;
         let resp = self.http.put(url).bearer_auth(access_token).send().await?;
         empty_ok(resp).await
     }
 
     /// DELETE /api/ciphers/{id} — permanent delete.
-    pub async fn delete_cipher(
-        &self,
-        access_token: &str,
-        id: &str,
-    ) -> Result<(), ApiError> {
+    pub async fn delete_cipher(&self, access_token: &str, id: &str) -> Result<(), ApiError> {
         let url = self.url(&format!("/api/ciphers/{id}"))?;
-        let resp = self.http.delete(url).bearer_auth(access_token).send().await?;
+        let resp = self
+            .http
+            .delete(url)
+            .bearer_auth(access_token)
+            .send()
+            .await?;
         empty_ok(resp).await
     }
 }
 
 async fn parse_cipher_response(resp: reqwest::Response) -> Result<Cipher, ApiError> {
     let status = resp.status();
-    if status.as_u16() == 401 { return Err(ApiError::Unauthorized); }
+    if status.as_u16() == 401 {
+        return Err(ApiError::Unauthorized);
+    }
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
-        return Err(ApiError::Http { status: status.as_u16(), body });
+        return Err(ApiError::Http {
+            status: status.as_u16(),
+            body,
+        });
     }
     let cipher: Cipher = resp.json().await?;
     Ok(cipher)
@@ -80,10 +84,15 @@ async fn parse_cipher_response(resp: reqwest::Response) -> Result<Cipher, ApiErr
 
 async fn empty_ok(resp: reqwest::Response) -> Result<(), ApiError> {
     let status = resp.status();
-    if status.as_u16() == 401 { return Err(ApiError::Unauthorized); }
+    if status.as_u16() == 401 {
+        return Err(ApiError::Unauthorized);
+    }
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
-        return Err(ApiError::Http { status: status.as_u16(), body });
+        return Err(ApiError::Http {
+            status: status.as_u16(),
+            body,
+        });
     }
     Ok(())
 }

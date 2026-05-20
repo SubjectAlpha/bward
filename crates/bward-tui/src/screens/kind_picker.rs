@@ -7,7 +7,12 @@ use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 
-const KINDS: [ItemKind; 4] = [ItemKind::Login, ItemKind::Note, ItemKind::Card, ItemKind::Identity];
+const KINDS: [ItemKind; 4] = [
+    ItemKind::Login,
+    ItemKind::Note,
+    ItemKind::Card,
+    ItemKind::Identity,
+];
 
 #[derive(Debug, Default)]
 pub struct KindPickerState {
@@ -15,7 +20,9 @@ pub struct KindPickerState {
 }
 
 impl KindPickerState {
-    pub fn new() -> Self { Self { selected: 0 } }
+    pub fn new() -> Self {
+        Self { selected: 0 }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -38,11 +45,15 @@ pub fn handle_key(state: &mut KindPickerState, key: KeyEvent) -> KindPickerActio
     match key.code {
         KeyCode::Esc => KindPickerAction::Cancel,
         KeyCode::Char('j') | KeyCode::Down => {
-            if state.selected + 1 < KINDS.len() { state.selected += 1; }
+            if state.selected + 1 < KINDS.len() {
+                state.selected += 1;
+            }
             KindPickerAction::None
         }
         KeyCode::Char('k') | KeyCode::Up => {
-            if state.selected > 0 { state.selected -= 1; }
+            if state.selected > 0 {
+                state.selected -= 1;
+            }
             KindPickerAction::None
         }
         KeyCode::Enter | KeyCode::Char(' ') => KindPickerAction::Choose(KINDS[state.selected]),
@@ -52,20 +63,25 @@ pub fn handle_key(state: &mut KindPickerState, key: KeyEvent) -> KindPickerActio
 
 pub fn render(f: &mut Frame<'_>, state: &KindPickerState) {
     let area = f.area();
-    let outer = Block::default().borders(Borders::ALL).title("bward · new item");
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .title("bward · new item");
     let inner = outer.inner(area);
     f.render_widget(outer, area);
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(1), Constraint::Length(1)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
         .split(inner);
 
     f.render_widget(Paragraph::new("Choose an item kind:"), rows[0]);
 
     let items: Vec<ListItem> = KINDS.iter().map(|k| ListItem::new(label(*k))).collect();
-    let list = List::new(items)
-        .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    let list = List::new(items).highlight_style(Style::default().add_modifier(Modifier::REVERSED));
     let mut ls = ListState::default();
     ls.select(Some(state.selected));
     f.render_stateful_widget(list, rows[1], &mut ls);
@@ -77,7 +93,9 @@ pub fn render(f: &mut Frame<'_>, state: &KindPickerState) {
 mod tests {
     use super::*;
     use crossterm::event::KeyModifiers;
-    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+    fn k(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
 
     #[test]
     fn down_moves_selection() {
@@ -90,20 +108,31 @@ mod tests {
     fn enter_chooses_selected_kind() {
         let mut s = KindPickerState::new();
         handle_key(&mut s, k(KeyCode::Down)); // Note
-        assert_eq!(handle_key(&mut s, k(KeyCode::Enter)), KindPickerAction::Choose(ItemKind::Note));
+        assert_eq!(
+            handle_key(&mut s, k(KeyCode::Enter)),
+            KindPickerAction::Choose(ItemKind::Note)
+        );
     }
 
     #[test]
     fn esc_cancels() {
         let mut s = KindPickerState::new();
-        assert_eq!(handle_key(&mut s, k(KeyCode::Esc)), KindPickerAction::Cancel);
+        assert_eq!(
+            handle_key(&mut s, k(KeyCode::Esc)),
+            KindPickerAction::Cancel
+        );
     }
 
     #[test]
     fn down_clamps_at_end() {
         let mut s = KindPickerState::new();
-        for _ in 0..10 { handle_key(&mut s, k(KeyCode::Down)); }
+        for _ in 0..10 {
+            handle_key(&mut s, k(KeyCode::Down));
+        }
         assert_eq!(s.selected, 3);
-        assert_eq!(handle_key(&mut s, k(KeyCode::Enter)), KindPickerAction::Choose(ItemKind::Identity));
+        assert_eq!(
+            handle_key(&mut s, k(KeyCode::Enter)),
+            KindPickerAction::Choose(ItemKind::Identity)
+        );
     }
 }

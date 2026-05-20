@@ -38,7 +38,10 @@ mod tests {
 
     #[test]
     fn invalid_key_length_includes_both_numbers() {
-        let e = CryptoError::InvalidKeyLength { expected: 32, got: 16 };
+        let e = CryptoError::InvalidKeyLength {
+            expected: 32,
+            got: 16,
+        };
         let s = format!("{e}");
         assert!(s.contains("32"));
         assert!(s.contains("16"));

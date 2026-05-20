@@ -11,7 +11,7 @@ use tokio::net::UnixListener;
 use tokio::sync::{Mutex, Notify};
 use tracing::{error, info};
 
-use crate::session::{serve, Activity, ConfigSource, SharedActivity, SharedBackend};
+use crate::session::{Activity, ConfigSource, SharedActivity, SharedBackend, serve};
 
 pub fn default_socket_path() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
@@ -121,6 +121,5 @@ pub async fn run_agent(
 fn set_socket_mode_600(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let perms = std::fs::Permissions::from_mode(0o600);
-    std::fs::set_permissions(path, perms)
-        .with_context(|| format!("chmod 600 {}", path.display()))
+    std::fs::set_permissions(path, perms).with_context(|| format!("chmod 600 {}", path.display()))
 }

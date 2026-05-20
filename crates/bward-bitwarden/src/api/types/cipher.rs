@@ -4,11 +4,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CipherType {
-    Login,        // 1
-    SecureNote,   // 2
-    Card,         // 3
-    Identity,     // 4
-    Other(u8),    // forward compat — preserve unknown type IDs
+    Login,      // 1
+    SecureNote, // 2
+    Card,       // 3
+    Identity,   // 4
+    Other(u8),  // forward compat — preserve unknown type IDs
 }
 
 impl CipherType {
@@ -257,8 +257,14 @@ mod tests {
 
     #[test]
     fn cipher_type_deserializes_as_int() {
-        assert_eq!(serde_json::from_str::<CipherType>("1").unwrap(), CipherType::Login);
-        assert_eq!(serde_json::from_str::<CipherType>("4").unwrap(), CipherType::Identity);
+        assert_eq!(
+            serde_json::from_str::<CipherType>("1").unwrap(),
+            CipherType::Login
+        );
+        assert_eq!(
+            serde_json::from_str::<CipherType>("4").unwrap(),
+            CipherType::Identity
+        );
     }
 
     #[test]

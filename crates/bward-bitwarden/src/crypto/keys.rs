@@ -12,8 +12,12 @@ use crate::crypto::error::CryptoError;
 pub struct MasterKey(pub(crate) [u8; 32]);
 
 impl MasterKey {
-    pub fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
-    pub fn as_bytes(&self) -> &[u8; 32] { &self.0 }
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 /// HKDF-Expand output — 32 bytes encryption key + 32 bytes MAC key.
@@ -34,8 +38,12 @@ impl std::fmt::Debug for EncKey {
 }
 
 impl EncKey {
-    pub fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
-    pub fn as_bytes(&self) -> &[u8; 32] { &self.0 }
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 /// HMAC-SHA256 key (32 bytes).
@@ -49,8 +57,12 @@ impl std::fmt::Debug for MacKey {
 }
 
 impl MacKey {
-    pub fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
-    pub fn as_bytes(&self) -> &[u8; 32] { &self.0 }
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 /// Organization key — same shape as `StretchedKey` but for org-scoped vaults.
@@ -68,13 +80,19 @@ impl OrgKey {
         let mut mac = [0u8; 32];
         enc.copy_from_slice(&buf[..32]);
         mac.copy_from_slice(&buf[32..]);
-        Self { enc: EncKey(enc), mac: MacKey(mac) }
+        Self {
+            enc: EncKey(enc),
+            mac: MacKey(mac),
+        }
     }
 
     /// Convenience constructor matching org-key wire data of unexpected length.
     pub fn try_from_slice(buf: &[u8]) -> Result<Self, CryptoError> {
         if buf.len() != 64 {
-            return Err(CryptoError::InvalidKeyLength { expected: 64, got: buf.len() });
+            return Err(CryptoError::InvalidKeyLength {
+                expected: 64,
+                got: buf.len(),
+            });
         }
         let mut a = [0u8; 64];
         a.copy_from_slice(buf);
@@ -83,7 +101,9 @@ impl OrgKey {
 }
 
 impl StretchedKey {
-    pub fn new(enc: EncKey, mac: MacKey) -> Self { Self { enc, mac } }
+    pub fn new(enc: EncKey, mac: MacKey) -> Self {
+        Self { enc, mac }
+    }
 }
 
 #[cfg(test)]
@@ -99,8 +119,12 @@ mod tests {
     #[test]
     fn org_key_split_at_32_byte_boundary() {
         let mut buf = [0u8; 64];
-        for i in 0..32 { buf[i] = 0xAA; }
-        for i in 32..64 { buf[i] = 0xBB; }
+        for i in 0..32 {
+            buf[i] = 0xAA;
+        }
+        for i in 32..64 {
+            buf[i] = 0xBB;
+        }
         let ok = OrgKey::from_64(buf);
         assert_eq!(ok.enc.as_bytes(), &[0xAAu8; 32]);
         assert_eq!(ok.mac.as_bytes(), &[0xBBu8; 32]);
@@ -109,7 +133,13 @@ mod tests {
     #[test]
     fn org_key_try_from_short_slice_errors() {
         let err = OrgKey::try_from_slice(&[0u8; 10]).unwrap_err();
-        assert!(matches!(err, CryptoError::InvalidKeyLength { expected: 64, got: 10 }));
+        assert!(matches!(
+            err,
+            CryptoError::InvalidKeyLength {
+                expected: 64,
+                got: 10
+            }
+        ));
     }
 
     #[test]

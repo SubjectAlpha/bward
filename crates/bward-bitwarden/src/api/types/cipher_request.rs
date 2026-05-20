@@ -59,35 +59,59 @@ pub struct SecureNoteRequest {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CardRequest {
-    #[serde(skip_serializing_if = "Option::is_none")] pub cardholder_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub brand: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub number: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub exp_month: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub exp_year: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cardholder_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brand: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exp_month: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exp_year: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityRequest {
-    #[serde(skip_serializing_if = "Option::is_none")] pub title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub first_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub middle_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub last_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub address1: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub address2: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub address3: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub city: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub state: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub postal_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub country: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub company: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub email: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub phone: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub ssn: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub username: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub passport_number: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub license_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub middle_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address1: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address2: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address3: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub postal_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub company: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssn: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passport_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_number: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -95,8 +119,10 @@ pub struct IdentityRequest {
 pub struct FieldRequest {
     #[serde(rename = "type")]
     pub kind: u8,
-    #[serde(skip_serializing_if = "Option::is_none")] pub name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")] pub value: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 #[cfg(test)]
@@ -116,7 +142,10 @@ mod tests {
                 username: Some("2.encuser".into()),
                 password: Some("2.encpass".into()),
                 totp: None,
-                uris: vec![LoginUriRequest { uri: Some("2.encuri".into()), match_kind: None }],
+                uris: vec![LoginUriRequest {
+                    uri: Some("2.encuri".into()),
+                    match_kind: None,
+                }],
             }),
             secure_note: None,
             card: None,
@@ -174,7 +203,10 @@ mod tests {
 
     #[test]
     fn login_uri_match_renamed_to_match() {
-        let u = LoginUriRequest { uri: Some("2.u".into()), match_kind: Some(3) };
+        let u = LoginUriRequest {
+            uri: Some("2.u".into()),
+            match_kind: Some(3),
+        };
         let json = serde_json::to_value(&u).unwrap();
         assert_eq!(json["match"], 3);
         assert!(json.get("matchKind").is_none());

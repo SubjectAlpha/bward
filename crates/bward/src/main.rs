@@ -29,13 +29,17 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_env("BWARD_LOG")
-            .unwrap_or_else(|_| EnvFilter::new("warn")))
+        .with_env_filter(
+            EnvFilter::try_from_env("BWARD_LOG").unwrap_or_else(|_| EnvFilter::new("warn")),
+        )
         .with_writer(std::io::stderr)
         .init();
 
     let cli = Cli::parse();
-    let socket = cli.socket.clone().unwrap_or_else(bward_agent::default_socket_path);
+    let socket = cli
+        .socket
+        .clone()
+        .unwrap_or_else(bward_agent::default_socket_path);
 
     match cli.cmd {
         Some(Cmd::Agent) => run_agent_cmd(socket, cli.mock).await,
@@ -69,13 +73,19 @@ async fn run_agent_cmd(socket: PathBuf, mock: bool) -> Result<()> {
                 // ephemeral anyway.
                 uuid::Uuid::new_v4().to_string()
             };
-            let server = cfg_opt.as_ref()
+            let server = cfg_opt
+                .as_ref()
                 .map(|c| c.server_url.as_str())
                 .unwrap_or("https://placeholder.invalid");
             let email = cfg_opt.as_ref().map(|c| c.email.as_str()).unwrap_or("");
             Box::new(
-                bward_bitwarden::backend::BitwardenBackend::new(server, email, store_paths, device_id)
-                    .context("constructing BitwardenBackend")?,
+                bward_bitwarden::backend::BitwardenBackend::new(
+                    server,
+                    email,
+                    store_paths,
+                    device_id,
+                )
+                .context("constructing BitwardenBackend")?,
             )
         }
     };
@@ -84,7 +94,6 @@ async fn run_agent_cmd(socket: PathBuf, mock: bool) -> Result<()> {
 
 async fn run_tui_cmd(socket: PathBuf, mock: bool) -> Result<()> {
     bward_tui::recovery::ensure_agent(&socket, mock).await?;
-    let clipboard = bward_clipboard::select()
-        .with_context(|| "no clipboard backend available")?;
+    let clipboard = bward_clipboard::select().with_context(|| "no clipboard backend available")?;
     bward_tui::run_tui(socket, mock, clipboard).await
 }

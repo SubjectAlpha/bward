@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::KdfParams;
-use crate::store::{envelope, ensure_parent_dir, set_file_mode_600, vault::VaultStoreError};
+use crate::store::{ensure_parent_dir, envelope, set_file_mode_600, vault::VaultStoreError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -42,7 +42,9 @@ pub fn load_session(path: &Path, password: &str) -> Result<SessionData, VaultSto
 }
 
 fn sibling_tempfile(path: &Path) -> std::path::PathBuf {
-    let name = path.file_name().map(|s| s.to_os_string())
+    let name = path
+        .file_name()
+        .map(|s| s.to_os_string())
         .unwrap_or_else(|| std::ffi::OsString::from("file"));
     let mut tmp = std::ffi::OsString::from(".");
     tmp.push(&name);

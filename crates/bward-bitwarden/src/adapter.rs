@@ -9,19 +9,20 @@
 use std::collections::HashMap;
 
 use bward_core::{
-    CardItem as DomainCard, Folder as DomainFolder, FolderId,
-    IdentityItem as DomainIdentity, ItemDraft, ItemId, ItemKind,
-    LoginItem as DomainLogin, NoteItem as DomainNote, OrgId,
+    CardItem as DomainCard, Folder as DomainFolder, FolderId, IdentityItem as DomainIdentity,
+    ItemDraft, ItemId, ItemKind, LoginItem as DomainLogin, NoteItem as DomainNote, OrgId,
     Organization as DomainOrg, VaultItem, VaultItemData, VaultItemSummary,
 };
 use tracing::{debug, warn};
 
 use crate::api::types::{
-    CardRequest, Cipher, CipherRequest, CipherType, IdentityRequest,
-    LoginRequest, LoginUriRequest, OrganizationProfile, SecureNoteRequest,
-    SyncResponse,
+    CardRequest, Cipher, CipherRequest, CipherType, IdentityRequest, LoginRequest, LoginUriRequest,
+    OrganizationProfile, SecureNoteRequest, SyncResponse,
 };
-use crate::crypto::{enc_string::encrypt_symmetric, enc_string::encrypt_with_org, CryptoError, EncString, OrgKey, StretchedKey};
+use crate::crypto::{
+    CryptoError, EncString, OrgKey, StretchedKey, enc_string::encrypt_symmetric,
+    enc_string::encrypt_with_org,
+};
 
 #[derive(Debug, Clone)]
 pub struct Decrypted {
@@ -35,16 +36,22 @@ pub fn convert(
     user_key: &StretchedKey,
     org_keys: &HashMap<OrgId, OrgKey>,
 ) -> Decrypted {
-    let folders = sync.folders.iter()
+    let folders = sync
+        .folders
+        .iter()
         .filter_map(|f| decrypt_folder(f, user_key))
         .collect();
-    let organizations = sync.profile.organizations.iter()
-        .map(decrypt_org)
-        .collect();
-    let items = sync.ciphers.iter()
+    let organizations = sync.profile.organizations.iter().map(decrypt_org).collect();
+    let items = sync
+        .ciphers
+        .iter()
         .filter_map(|c| decrypt_cipher(c, user_key, org_keys))
         .collect();
-    Decrypted { items, folders, organizations }
+    Decrypted {
+        items,
+        folders,
+        organizations,
+    }
 }
 
 fn decrypt_string_with(key: &StretchedKey, s: &str) -> Option<String> {
@@ -72,7 +79,10 @@ fn decrypt_field(
     }
 }
 
-fn decrypt_folder(folder: &crate::api::types::Folder, user_key: &StretchedKey) -> Option<DomainFolder> {
+fn decrypt_folder(
+    folder: &crate::api::types::Folder,
+    user_key: &StretchedKey,
+) -> Option<DomainFolder> {
     let name = decrypt_string_with(user_key, &folder.name)?;
     Some(DomainFolder {
         id: FolderId(folder.id.clone()),
@@ -94,11 +104,16 @@ fn decrypt_cipher(
     org_keys: &HashMap<OrgId, OrgKey>,
 ) -> Option<VaultItem> {
     if cipher.key.is_some() {
-        warn!("cipher {} uses per-cipher key (Plan D); skipping", cipher.id);
+        warn!(
+            "cipher {} uses per-cipher key (Plan D); skipping",
+            cipher.id
+        );
         return None;
     }
 
-    let org_key: Option<&OrgKey> = cipher.organization_id.as_ref()
+    let org_key: Option<&OrgKey> = cipher
+        .organization_id
+        .as_ref()
         .and_then(|oid| org_keys.get(&OrgId(oid.clone())));
     if cipher.organization_id.is_some() && org_key.is_none() {
         debug!("cipher {} belongs to inaccessible org; skipping", cipher.id);
@@ -112,7 +127,9 @@ fn decrypt_cipher(
         CipherType::Login => {
             let login = cipher.login.as_ref()?;
             let totp_secret = decrypt_field(&login.totp, user_key, org_key);
-            let uris = login.uris.iter()
+            let uris = login
+                .uris
+                .iter()
                 .filter_map(|u| decrypt_field(&u.uri, user_key, org_key))
                 .collect();
             let data = VaultItemData::Login(DomainLogin {
@@ -148,10 +165,15 @@ fn decrypt_cipher(
                 email: id.and_then(|i| decrypt_field(&i.email, user_key, org_key)),
                 phone: id.and_then(|i| decrypt_field(&i.phone, user_key, org_key)),
                 address: id.and_then(|i| {
-                    let parts: Vec<String> = [&i.address1, &i.address2, &i.address3].iter()
+                    let parts: Vec<String> = [&i.address1, &i.address2, &i.address3]
+                        .iter()
                         .filter_map(|f| decrypt_field(f, user_key, org_key))
                         .collect();
-                    if parts.is_empty() { None } else { Some(parts.join("\n")) }
+                    if parts.is_empty() {
+                        None
+                    } else {
+                        Some(parts.join("\n"))
+                    }
                 }),
             });
             (ItemKind::Identity, data)
@@ -184,11 +206,17 @@ fn decrypt_cipher(
         deleted: cipher.deleted_date.is_some(),
     };
 
-    Some(VaultItem { summary, data, notes })
+    Some(VaultItem {
+        summary,
+        data,
+        notes,
+    })
 }
 
 fn extract_host(uri: &str) -> Option<String> {
-    url::Url::parse(uri).ok().and_then(|u| u.host_str().map(|s| s.to_string()))
+    url::Url::parse(uri)
+        .ok()
+        .and_then(|u| u.host_str().map(|s| s.to_string()))
 }
 
 /// Encrypt an ItemDraft into a CipherRequest ready to POST/PUT.
@@ -202,8 +230,7 @@ pub fn draft_to_request(
     let org_key: Option<&OrgKey> = match &draft.org {
         // Draft targets an org we have no key for: cannot encrypt. Reuse
         // UnsupportedType as the nearest CryptoError (no dedicated variant).
-        Some(oid) => Some(org_keys.get(oid)
-            .ok_or(CryptoError::UnsupportedType(0))?),
+        Some(oid) => Some(org_keys.get(oid).ok_or(CryptoError::UnsupportedType(0))?),
         None => None,
     };
 
@@ -227,15 +254,20 @@ pub fn draft_to_request(
                 username: enc_opt(&l.username)?,
                 password: enc_opt(&l.password)?,
                 totp: enc_opt(&l.totp)?,
-                uris: l.uris.iter()
-                    .map(|u| Ok(LoginUriRequest { uri: Some(enc(u)?), match_kind: None }))
+                uris: l
+                    .uris
+                    .iter()
+                    .map(|u| {
+                        Ok(LoginUriRequest {
+                            uri: Some(enc(u)?),
+                            match_kind: None,
+                        })
+                    })
                     .collect::<Result<Vec<_>, CryptoError>>()?,
             };
             (1u8, Some(lr), None, None, None)
         }
-        ItemDraftData::Note => {
-            (2u8, None, Some(SecureNoteRequest { kind: 0 }), None, None)
-        }
+        ItemDraftData::Note => (2u8, None, Some(SecureNoteRequest { kind: 0 }), None, None),
         ItemDraftData::Card(c) => {
             let cr = CardRequest {
                 cardholder_name: enc_opt(&c.cardholder)?,

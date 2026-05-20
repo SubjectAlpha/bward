@@ -16,13 +16,13 @@ const SCOPE: &str = "api offline_access";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MfaProvider {
-    Authenticator,   // 0
-    Email,           // 1
-    Duo,             // 2
-    YubiKey,         // 3
-    Remember,        // 4
-    WebAuthn,        // 7
-    Other(u8),       // forward compat
+    Authenticator, // 0
+    Email,         // 1
+    Duo,           // 2
+    YubiKey,       // 3
+    Remember,      // 4
+    WebAuthn,      // 7
+    Other(u8),     // forward compat
 }
 
 impl MfaProvider {
@@ -120,7 +120,10 @@ struct ErrorModel {
 }
 
 impl ApiClient {
-    pub async fn login_password(&self, req: PasswordLoginRequest) -> Result<LoginOutcome, ApiError> {
+    pub async fn login_password(
+        &self,
+        req: PasswordLoginRequest,
+    ) -> Result<LoginOutcome, ApiError> {
         let pw_b64 = base64::engine::general_purpose::STANDARD.encode(&req.master_password_hash);
         let form = self.build_password_form(&req.email, &pw_b64, None, None, req.trust_device);
         self.post_token_form(form).await
@@ -137,9 +140,14 @@ impl ApiClient {
         );
         match self.post_token_form(form).await? {
             LoginOutcome::Tokens(t) => Ok(t),
-            LoginOutcome::MfaRequired { providers, captcha_required: _, captcha_bypass_token } => {
-                Err(ApiError::Mfa(MfaContext { providers, captcha_bypass: captcha_bypass_token }))
-            }
+            LoginOutcome::MfaRequired {
+                providers,
+                captcha_required: _,
+                captcha_bypass_token,
+            } => Err(ApiError::Mfa(MfaContext {
+                providers,
+                captcha_bypass: captcha_bypass_token,
+            })),
         }
     }
 
@@ -151,9 +159,9 @@ impl ApiClient {
         ];
         match self.post_token_form(form).await? {
             LoginOutcome::Tokens(t) => Ok(t),
-            LoginOutcome::MfaRequired { .. } => {
-                Err(ApiError::InvalidGrant("refresh returned MFA challenge".into()))
-            }
+            LoginOutcome::MfaRequired { .. } => Err(ApiError::InvalidGrant(
+                "refresh returned MFA challenge".into(),
+            )),
         }
     }
 
@@ -196,7 +204,9 @@ impl ApiClient {
         let url = self.url("/identity/connect/token")?;
         let resp = self.http.post(url).form(&form).send().await?;
         let status = resp.status();
-        let retry_after = resp.headers().get("retry-after")
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.parse::<u64>().ok());
         let body = resp.text().await.unwrap_or_default();
@@ -217,7 +227,8 @@ impl ApiClient {
                 return Err(ApiError::CaptchaRequired);
             }
             if let Some(providers_map) = err.two_factor_providers {
-                let providers: Vec<MfaProvider> = providers_map.keys()
+                let providers: Vec<MfaProvider> = providers_map
+                    .keys()
                     .filter_map(|k| k.parse::<u8>().ok())
                     .map(MfaProvider::from_id)
                     .collect();
@@ -228,22 +239,34 @@ impl ApiClient {
                 });
             }
             if err.error == "invalid_grant" {
-                let msg = err.error_model.map(|m| m.message)
+                let msg = err
+                    .error_model
+                    .map(|m| m.message)
                     .unwrap_or_else(|| "invalid grant".into());
                 return Err(ApiError::InvalidGrant(msg));
             }
         }
 
-        if status.as_u16() == 401 { return Err(ApiError::Unauthorized); }
-        if status.as_u16() == 429 {
-            return Err(ApiError::RateLimited { retry_after_secs: retry_after });
+        if status.as_u16() == 401 {
+            return Err(ApiError::Unauthorized);
         }
-        Err(ApiError::Http { status: status.as_u16(), body })
+        if status.as_u16() == 429 {
+            return Err(ApiError::RateLimited {
+                retry_after_secs: retry_after,
+            });
+        }
+        Err(ApiError::Http {
+            status: status.as_u16(),
+            body,
+        })
     }
 }
 
 fn now_unix() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]

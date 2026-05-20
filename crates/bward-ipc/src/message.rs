@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use bward_core::{
-    BackendState, Folder, ItemId, MfaMethod, Organization, VaultItemSummary,
-};
+use bward_core::{BackendState, Folder, ItemId, MfaMethod, Organization, VaultItemSummary};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Field {
@@ -19,24 +17,55 @@ pub enum Field {
 pub enum Request {
     Status,
     NeedsSetup,
-    SetupConfig { server: String, email: String },
+    SetupConfig {
+        server: String,
+        email: String,
+    },
     HasCachedVault,
-    Login { email: String, server: String, password: String },
-    SubmitMfa { code: String, method: MfaMethod, trust_device: bool },
-    Unlock { password: String },
+    Login {
+        email: String,
+        server: String,
+        password: String,
+    },
+    SubmitMfa {
+        code: String,
+        method: MfaMethod,
+        trust_device: bool,
+    },
+    Unlock {
+        password: String,
+    },
     Lock,
     Sync,
     ListItems,
     ListFolders,
     ListOrganizations,
-    GetItem { item_id: ItemId },
-    GetSecret { item_id: ItemId, field: Field },
-    GetTotp { item_id: ItemId },
-    CreateItem { draft: bward_core::ItemDraft },
-    UpdateItem { item_id: ItemId, draft: bward_core::ItemDraft },
-    SoftDeleteItem { item_id: ItemId },
-    RestoreItem { item_id: ItemId },
-    DeleteItem { item_id: ItemId },
+    GetItem {
+        item_id: ItemId,
+    },
+    GetSecret {
+        item_id: ItemId,
+        field: Field,
+    },
+    GetTotp {
+        item_id: ItemId,
+    },
+    CreateItem {
+        draft: bward_core::ItemDraft,
+    },
+    UpdateItem {
+        item_id: ItemId,
+        draft: bward_core::ItemDraft,
+    },
+    SoftDeleteItem {
+        item_id: ItemId,
+    },
+    RestoreItem {
+        item_id: ItemId,
+    },
+    DeleteItem {
+        item_id: ItemId,
+    },
     Shutdown,
 }
 
@@ -44,7 +73,11 @@ pub enum Request {
 pub enum Response {
     Ok,
     State(BackendState),
-    Setup { needs_setup: bool, server: Option<String>, email: Option<String> },
+    Setup {
+        needs_setup: bool,
+        server: Option<String>,
+        email: Option<String>,
+    },
     HasCachedVault(bool),
     MfaRequired(Vec<MfaMethod>),
     Items(Vec<VaultItemSummary>),
@@ -52,7 +85,11 @@ pub enum Response {
     Organizations(Vec<Organization>),
     Secret(String),
     ItemDraft(Box<bward_core::ItemDraft>),
-    Totp { code: String, expires_at_unix: u64, period_seconds: u32 },
+    Totp {
+        code: String,
+        expires_at_unix: u64,
+        period_seconds: u32,
+    },
     Error(String),
 }
 
@@ -127,10 +164,15 @@ mod tests {
             draft: bward_core::ItemDraft {
                 name: "Google".into(),
                 kind: bward_core::ItemKind::Login,
-                folder: None, org: None, notes: None, favorite: false,
+                folder: None,
+                org: None,
+                notes: None,
+                favorite: false,
                 data: bward_core::ItemDraftData::Login(bward_core::LoginDraft {
-                    username: Some("u".into()), password: Some("p".into()),
-                    totp: None, uris: vec![],
+                    username: Some("u".into()),
+                    password: Some("p".into()),
+                    totp: None,
+                    uris: vec![],
                 }),
             },
         };
@@ -141,7 +183,9 @@ mod tests {
 
     #[test]
     fn delete_item_request_roundtrips() {
-        let req = Request::DeleteItem { item_id: ItemId::new("c1") };
+        let req = Request::DeleteItem {
+            item_id: ItemId::new("c1"),
+        };
         let json = serde_json::to_string(&req).unwrap();
         let back: Request = serde_json::from_str(&json).unwrap();
         assert_eq!(back, req);
@@ -149,7 +193,9 @@ mod tests {
 
     #[test]
     fn get_item_request_roundtrips() {
-        let req = Request::GetItem { item_id: ItemId::new("abc") };
+        let req = Request::GetItem {
+            item_id: ItemId::new("abc"),
+        };
         let json = serde_json::to_string(&req).unwrap();
         let back: Request = serde_json::from_str(&json).unwrap();
         assert_eq!(back, req);
@@ -160,7 +206,10 @@ mod tests {
         let resp = Response::ItemDraft(Box::new(bward_core::ItemDraft {
             name: "x".into(),
             kind: bward_core::ItemKind::Note,
-            folder: None, org: None, notes: Some("n".into()), favorite: false,
+            folder: None,
+            org: None,
+            notes: Some("n".into()),
+            favorite: false,
             data: bward_core::ItemDraftData::Note,
         }));
         let json = serde_json::to_string(&resp).unwrap();

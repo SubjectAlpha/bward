@@ -17,7 +17,11 @@ pub struct LoginState {
 
 impl LoginState {
     pub fn new(email: String) -> Self {
-        Self { email, password: TextInput::new(true), error: None }
+        Self {
+            email,
+            password: TextInput::new(true),
+            error: None,
+        }
     }
 }
 
@@ -37,7 +41,9 @@ pub fn handle_key(state: &mut LoginState, key: KeyEvent) -> LoginAction {
             state.error = Some("master password is required".into());
             return LoginAction::None;
         }
-        return LoginAction::Submit { password: state.password.value().to_string() };
+        return LoginAction::Submit {
+            password: state.password.value().to_string(),
+        };
     }
     state.password.handle_key(key);
     LoginAction::None
@@ -45,18 +51,20 @@ pub fn handle_key(state: &mut LoginState, key: KeyEvent) -> LoginAction {
 
 pub fn render(f: &mut Frame<'_>, state: &LoginState) {
     let area = f.area();
-    let outer = Block::default().borders(Borders::ALL).title("bward · login");
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .title("bward · login");
     let inner = outer.inner(area);
     f.render_widget(outer, area);
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),  // email line
-            Constraint::Length(1),  // password line
-            Constraint::Length(1),  // spacer
-            Constraint::Length(1),  // error
-            Constraint::Length(1),  // help
+            Constraint::Length(1), // email line
+            Constraint::Length(1), // password line
+            Constraint::Length(1), // spacer
+            Constraint::Length(1), // error
+            Constraint::Length(1), // help
         ])
         .split(inner);
 
@@ -72,10 +80,7 @@ pub fn render(f: &mut Frame<'_>, state: &LoginState) {
     if let Some(err) = &state.error {
         f.render_widget(Paragraph::new(err.clone()), rows[3]);
     }
-    f.render_widget(
-        Paragraph::new("Enter to log in · ^C to abort"),
-        rows[4],
-    );
+    f.render_widget(Paragraph::new("Enter to log in · ^C to abort"), rows[4]);
 }
 
 #[cfg(test)]
@@ -83,7 +88,9 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+    fn k(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
 
     #[test]
     fn submitting_returns_password() {
@@ -92,7 +99,12 @@ mod tests {
             handle_key(&mut s, k(KeyCode::Char(c)));
         }
         let act = handle_key(&mut s, k(KeyCode::Enter));
-        assert_eq!(act, LoginAction::Submit { password: "hunter2".into() });
+        assert_eq!(
+            act,
+            LoginAction::Submit {
+                password: "hunter2".into()
+            }
+        );
     }
 
     #[test]
@@ -106,7 +118,10 @@ mod tests {
     #[test]
     fn ctrl_c_aborts() {
         let mut s = LoginState::new("me@x".into());
-        let act = handle_key(&mut s, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        let act = handle_key(
+            &mut s,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        );
         assert_eq!(act, LoginAction::Abort);
     }
 

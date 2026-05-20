@@ -13,13 +13,17 @@ use ratatui::widgets::Paragraph;
 #[derive(Debug, Clone, Default)]
 pub struct TextInput {
     pub buf: String,
-    pub cursor: usize,   // byte offset into buf
+    pub cursor: usize, // byte offset into buf
     pub mask: bool,
 }
 
 impl TextInput {
     pub fn new(mask: bool) -> Self {
-        Self { buf: String::new(), cursor: 0, mask }
+        Self {
+            buf: String::new(),
+            cursor: 0,
+            mask,
+        }
     }
 
     pub fn with_value(value: impl Into<String>, mask: bool) -> Self {
@@ -39,16 +43,22 @@ impl TextInput {
             KeyCode::Backspace => {
                 if self.cursor > 0 {
                     let prev = self.buf[..self.cursor]
-                        .chars().last().map(|c| c.len_utf8()).unwrap_or(0);
+                        .chars()
+                        .last()
+                        .map(|c| c.len_utf8())
+                        .unwrap_or(0);
                     self.cursor -= prev;
                     self.buf.replace_range(self.cursor..self.cursor + prev, "");
                 }
                 false
             }
-            KeyCode::Left  => {
+            KeyCode::Left => {
                 if self.cursor > 0 {
                     let prev = self.buf[..self.cursor]
-                        .chars().last().map(|c| c.len_utf8()).unwrap_or(0);
+                        .chars()
+                        .last()
+                        .map(|c| c.len_utf8())
+                        .unwrap_or(0);
                     self.cursor -= prev;
                 }
                 false
@@ -56,19 +66,30 @@ impl TextInput {
             KeyCode::Right => {
                 if self.cursor < self.buf.len() {
                     let next = self.buf[self.cursor..]
-                        .chars().next().map(|c| c.len_utf8()).unwrap_or(0);
+                        .chars()
+                        .next()
+                        .map(|c| c.len_utf8())
+                        .unwrap_or(0);
                     self.cursor += next;
                 }
                 false
             }
-            KeyCode::Home  => { self.cursor = 0; false }
-            KeyCode::End   => { self.cursor = self.buf.len(); false }
+            KeyCode::Home => {
+                self.cursor = 0;
+                false
+            }
+            KeyCode::End => {
+                self.cursor = self.buf.len();
+                false
+            }
             KeyCode::Enter => true,
             _ => false,
         }
     }
 
-    pub fn value(&self) -> &str { &self.buf }
+    pub fn value(&self) -> &str {
+        &self.buf
+    }
 
     pub fn clear(&mut self) {
         self.buf.clear();
@@ -101,7 +122,9 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+    fn k(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
 
     #[test]
     fn type_chars_grows_buffer() {

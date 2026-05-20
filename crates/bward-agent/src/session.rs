@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bward_core::{
-    Backend, BackendState, Error as CoreError, Folder, ItemId, Organization,
-    VaultItem, VaultItemData, VaultItemSummary,
+    Backend, BackendState, Error as CoreError, Folder, ItemId, Organization, VaultItem,
+    VaultItemData, VaultItemSummary,
 };
-use bward_ipc::{read_message, write_message, CodecError, Field, Request, Response};
+use bward_ipc::{CodecError, Field, Request, Response, read_message, write_message};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::Mutex;
 use tracing::warn;
@@ -20,16 +20,21 @@ pub struct Activity {
 }
 
 impl Activity {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     pub fn touch(&self) {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
         self.last_unix.store(now, Ordering::Relaxed);
     }
 
-    pub fn last(&self) -> u64 { self.last_unix.load(Ordering::Relaxed) }
+    pub fn last(&self) -> u64 {
+        self.last_unix.load(Ordering::Relaxed)
+    }
 }
 
 pub type SharedActivity = Arc<Activity>;
@@ -42,7 +47,9 @@ pub struct ConfigSource {
 }
 
 impl ConfigSource {
-    pub fn new(path: PathBuf) -> Self { Self { path } }
+    pub fn new(path: PathBuf) -> Self {
+        Self { path }
+    }
 }
 
 /// Handle a single client connection: read requests, dispatch, write responses,
@@ -67,13 +74,18 @@ where
         activity.touch();
         let (resp, shutdown) = handle(&backend, &config, req).await;
         write_message(stream, &resp).await?;
-        if shutdown { return Ok(true); }
+        if shutdown {
+            return Ok(true);
+        }
     }
 }
 
 fn require_unlocked(state: BackendState) -> Option<Response> {
-    if state == BackendState::Unlocked { None }
-    else { Some(Response::Error("vault is locked".into())) }
+    if state == BackendState::Unlocked {
+        None
+    } else {
+        Some(Response::Error("vault is locked".into()))
+    }
 }
 
 async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) -> (Response, bool) {
@@ -82,15 +94,27 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
             let g = backend.lock().await;
             (Response::State(g.state()), false)
         }
-        Request::Login { email, server, password } => {
+        Request::Login {
+            email,
+            server,
+            password,
+        } => {
             let mut g = backend.lock().await;
             match g.login(&email, &password, &server).await {
-                Ok(bward_core::LoginOutcome::Unlocked) => (Response::State(BackendState::Unlocked), false),
-                Ok(bward_core::LoginOutcome::MfaRequired(methods)) => (Response::MfaRequired(methods), false),
+                Ok(bward_core::LoginOutcome::Unlocked) => {
+                    (Response::State(BackendState::Unlocked), false)
+                }
+                Ok(bward_core::LoginOutcome::MfaRequired(methods)) => {
+                    (Response::MfaRequired(methods), false)
+                }
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
-        Request::SubmitMfa { code, method, trust_device: _ } => {
+        Request::SubmitMfa {
+            code,
+            method,
+            trust_device: _,
+        } => {
             let mut g = backend.lock().await;
             match g.submit_mfa(&code, method).await {
                 Ok(()) => (Response::State(g.state()), false),
@@ -118,26 +142,34 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
         }
         Request::ListItems => {
             let g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             let summaries: Vec<VaultItemSummary> =
                 g.items().iter().map(|i| i.summary.clone()).collect();
             (Response::Items(summaries), false)
         }
         Request::ListFolders => {
             let g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             let v: Vec<Folder> = g.folders().to_vec();
             (Response::Folders(v), false)
         }
         Request::ListOrganizations => {
             let g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             let v: Vec<Organization> = g.organizations().to_vec();
             (Response::Organizations(v), false)
         }
         Request::GetSecret { item_id, field } => {
             let g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             match get_field(g.items(), &item_id, &field) {
                 Ok(s) => (Response::Secret(s), false),
                 Err(e) => (Response::Error(e.to_string()), false),
@@ -145,7 +177,9 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
         }
         Request::GetItem { item_id } => {
             let g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             match g.get_item(&item_id).await {
                 Ok(draft) => (Response::ItemDraft(Box::new(draft)), false),
                 Err(e) => (Response::Error(e.to_string()), false),
@@ -153,20 +187,27 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
         }
         Request::GetTotp { item_id } => {
             let g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             match g.totp_code(&item_id).await {
-                Ok(Some(c)) => (Response::Totp {
-                    code: c.code,
-                    expires_at_unix: c.expires_at_unix,
-                    period_seconds: c.period_seconds,
-                }, false),
+                Ok(Some(c)) => (
+                    Response::Totp {
+                        code: c.code,
+                        expires_at_unix: c.expires_at_unix,
+                        period_seconds: c.period_seconds,
+                    },
+                    false,
+                ),
                 Ok(None) => (Response::Error("no totp on item".into()), false),
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
         Request::CreateItem { draft } => {
             let mut g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             match g.create_item(&draft).await {
                 Ok(()) => (Response::Ok, false),
                 Err(e) => (Response::Error(e.to_string()), false),
@@ -174,7 +215,9 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
         }
         Request::UpdateItem { item_id, draft } => {
             let mut g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             match g.update_item(&item_id, &draft).await {
                 Ok(()) => (Response::Ok, false),
                 Err(e) => (Response::Error(e.to_string()), false),
@@ -182,7 +225,9 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
         }
         Request::SoftDeleteItem { item_id } => {
             let mut g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             match g.soft_delete_item(&item_id).await {
                 Ok(()) => (Response::Ok, false),
                 Err(e) => (Response::Error(e.to_string()), false),
@@ -190,7 +235,9 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
         }
         Request::RestoreItem { item_id } => {
             let mut g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             match g.restore_item(&item_id).await {
                 Ok(()) => (Response::Ok, false),
                 Err(e) => (Response::Error(e.to_string()), false),
@@ -198,23 +245,33 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
         }
         Request::DeleteItem { item_id } => {
             let mut g = backend.lock().await;
-            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            if let Some(resp) = require_unlocked(g.state()) {
+                return (resp, false);
+            }
             match g.delete_item(&item_id).await {
                 Ok(()) => (Response::Ok, false),
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
-        Request::NeedsSetup => {
-            match bward_core::Config::load_from(&config.path) {
-                Ok(None) => (Response::Setup { needs_setup: true, server: None, email: None }, false),
-                Ok(Some(c)) => (Response::Setup {
+        Request::NeedsSetup => match bward_core::Config::load_from(&config.path) {
+            Ok(None) => (
+                Response::Setup {
+                    needs_setup: true,
+                    server: None,
+                    email: None,
+                },
+                false,
+            ),
+            Ok(Some(c)) => (
+                Response::Setup {
                     needs_setup: false,
                     server: Some(c.server_url),
                     email: Some(c.email),
-                }, false),
-                Err(e) => (Response::Error(e.to_string()), false),
-            }
-        }
+                },
+                false,
+            ),
+            Err(e) => (Response::Error(e.to_string()), false),
+        },
         Request::SetupConfig { server, email } => {
             let cfg = bward_core::Config {
                 server_url: server,
@@ -237,27 +294,36 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
 }
 
 fn get_field(items: &[VaultItem], id: &ItemId, field: &Field) -> Result<String, CoreError> {
-    let item = items.iter().find(|i| &i.summary.id == id)
+    let item = items
+        .iter()
+        .find(|i| &i.summary.id == id)
         .ok_or_else(|| CoreError::ItemNotFound(id.0.clone()))?;
-    let missing = |f: &str| CoreError::FieldMissing { item: id.0.clone(), field: f.into() };
+    let missing = |f: &str| CoreError::FieldMissing {
+        item: id.0.clone(),
+        field: f.into(),
+    };
     match (&item.data, field) {
-        (VaultItemData::Login(l), Field::Username) => l.username.clone().ok_or_else(|| missing("username")),
-        (VaultItemData::Login(l), Field::Password) => l.password.clone().ok_or_else(|| missing("password")),
-        (VaultItemData::Note(n), Field::NoteBody) => Ok(n.body.clone()),
-        (VaultItemData::Card(c), Field::CardNumber) => c.number.clone().ok_or_else(|| missing("number")),
-        (VaultItemData::Card(c), Field::CardCvv) => c.cvv.clone().ok_or_else(|| missing("cvv")),
-        (VaultItemData::Card(c), Field::CardExpiry) => {
-            match (&c.exp_month, &c.exp_year) {
-                (Some(m), Some(y)) => Ok(format!("{m}/{y}")),
-                _ => Err(missing("expiry")),
-            }
+        (VaultItemData::Login(l), Field::Username) => {
+            l.username.clone().ok_or_else(|| missing("username"))
         }
+        (VaultItemData::Login(l), Field::Password) => {
+            l.password.clone().ok_or_else(|| missing("password"))
+        }
+        (VaultItemData::Note(n), Field::NoteBody) => Ok(n.body.clone()),
+        (VaultItemData::Card(c), Field::CardNumber) => {
+            c.number.clone().ok_or_else(|| missing("number"))
+        }
+        (VaultItemData::Card(c), Field::CardCvv) => c.cvv.clone().ok_or_else(|| missing("cvv")),
+        (VaultItemData::Card(c), Field::CardExpiry) => match (&c.exp_month, &c.exp_year) {
+            (Some(m), Some(y)) => Ok(format!("{m}/{y}")),
+            _ => Err(missing("expiry")),
+        },
         (VaultItemData::Identity(i), Field::IdentityField(name)) => match name.as_str() {
             "email" => i.email.clone().ok_or_else(|| missing("email")),
             "phone" => i.phone.clone().ok_or_else(|| missing("phone")),
             "address" => i.address.clone().ok_or_else(|| missing("address")),
             other => Err(missing(other)),
-        }
+        },
         _ => {
             warn!("field/kind mismatch on item {}", id.0);
             Err(missing("field/kind mismatch"))
@@ -280,7 +346,9 @@ mod tests {
         ConfigSource::new(tmp.path().join("config.toml"))
     }
 
-    fn activity() -> SharedActivity { Arc::new(Activity::new()) }
+    fn activity() -> SharedActivity {
+        Arc::new(Activity::new())
+    }
 
     #[tokio::test]
     async fn list_items_returns_three_summaries() {
@@ -295,13 +363,17 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::ListItems).await.unwrap();
+        write_message(&mut client, &Request::ListItems)
+            .await
+            .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         match resp {
             Response::Items(v) => assert_eq!(v.len(), 3),
             other => panic!("unexpected: {other:?}"),
         }
-        write_message(&mut client, &Request::Shutdown).await.unwrap();
+        write_message(&mut client, &Request::Shutdown)
+            .await
+            .unwrap();
         let _: Response = read_message(&mut client).await.unwrap();
         let shutdown = task.await.unwrap();
         assert!(shutdown);
@@ -320,10 +392,15 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::GetSecret {
-            item_id: ItemId::new("i-google"),
-            field: Field::Password,
-        }).await.unwrap();
+        write_message(
+            &mut client,
+            &Request::GetSecret {
+                item_id: ItemId::new("i-google"),
+                field: Field::Password,
+            },
+        )
+        .await
+        .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert_eq!(resp, Response::Secret("hunter2".into()));
         drop(client);
@@ -345,7 +422,9 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::ListItems).await.unwrap();
+        write_message(&mut client, &Request::ListItems)
+            .await
+            .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert!(matches!(resp, Response::Error(_)));
         drop(client);
@@ -365,10 +444,15 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::GetSecret {
-            item_id: ItemId::new("nope"),
-            field: Field::Password,
-        }).await.unwrap();
+        write_message(
+            &mut client,
+            &Request::GetSecret {
+                item_id: ItemId::new("nope"),
+                field: Field::Password,
+            },
+        )
+        .await
+        .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert!(matches!(resp, Response::Error(_)));
         drop(client);
@@ -388,9 +472,18 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::NeedsSetup).await.unwrap();
+        write_message(&mut client, &Request::NeedsSetup)
+            .await
+            .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
-        assert_eq!(resp, Response::Setup { needs_setup: true, server: None, email: None });
+        assert_eq!(
+            resp,
+            Response::Setup {
+                needs_setup: true,
+                server: None,
+                email: None
+            }
+        );
         drop(client);
         let _ = task.await.unwrap();
     }
@@ -408,15 +501,22 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::SetupConfig {
-            server: "https://x".into(),
-            email: "me@y".into(),
-        }).await.unwrap();
+        write_message(
+            &mut client,
+            &Request::SetupConfig {
+                server: "https://x".into(),
+                email: "me@y".into(),
+            },
+        )
+        .await
+        .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert_eq!(resp, Response::Ok);
         drop(client);
         let _ = task.await.unwrap();
-        let written = bward_core::Config::load_from(&config.path).unwrap().unwrap();
+        let written = bward_core::Config::load_from(&config.path)
+            .unwrap()
+            .unwrap();
         assert_eq!(written.server_url, "https://x");
         assert_eq!(written.email, "me@y");
     }
@@ -425,7 +525,9 @@ mod tests {
     async fn has_cached_vault_returns_false_when_no_disk_cache() {
         let xdg_tmp = tempfile::tempdir().unwrap();
         // SAFETY: tests run sequentially in this crate; setting env vars is OK.
-        unsafe { std::env::set_var("XDG_DATA_HOME", xdg_tmp.path()); }
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", xdg_tmp.path());
+        }
 
         let tmp = tempfile::tempdir().unwrap();
         let backend = shared(MockBackend::unlocked_with_fixtures());
@@ -438,7 +540,9 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::HasCachedVault).await.unwrap();
+        write_message(&mut client, &Request::HasCachedVault)
+            .await
+            .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert_eq!(resp, Response::HasCachedVault(false));
         drop(client);
@@ -468,7 +572,10 @@ mod tests {
         let _ = task.await.unwrap();
 
         let after = act.last();
-        assert!(after > before, "activity timestamp should advance after a request");
+        assert!(
+            after > before,
+            "activity timestamp should advance after a request"
+        );
     }
 
     #[tokio::test]
@@ -489,14 +596,21 @@ mod tests {
         let draft = ItemDraft {
             name: "ViaIpc".into(),
             kind: ItemKind::Login,
-            folder: None, org: None, notes: None, favorite: false,
+            folder: None,
+            org: None,
+            notes: None,
+            favorite: false,
             data: ItemDraftData::Login(LoginDraft::default()),
         };
-        write_message(&mut client, &Request::CreateItem { draft }).await.unwrap();
+        write_message(&mut client, &Request::CreateItem { draft })
+            .await
+            .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert_eq!(resp, Response::Ok);
 
-        write_message(&mut client, &Request::ListItems).await.unwrap();
+        write_message(&mut client, &Request::ListItems)
+            .await
+            .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         match resp {
             Response::Items(v) => assert!(v.iter().any(|i| i.name == "ViaIpc")),
@@ -523,11 +637,17 @@ mod tests {
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
         let draft = ItemDraft {
-            name: "x".into(), kind: ItemKind::Login,
-            folder: None, org: None, notes: None, favorite: false,
+            name: "x".into(),
+            kind: ItemKind::Login,
+            folder: None,
+            org: None,
+            notes: None,
+            favorite: false,
             data: ItemDraftData::Login(LoginDraft::default()),
         };
-        write_message(&mut client, &Request::CreateItem { draft }).await.unwrap();
+        write_message(&mut client, &Request::CreateItem { draft })
+            .await
+            .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert!(matches!(resp, Response::Error(_)));
         drop(client);
@@ -547,9 +667,14 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::GetItem {
-            item_id: bward_core::ItemId::new("i-google"),
-        }).await.unwrap();
+        write_message(
+            &mut client,
+            &Request::GetItem {
+                item_id: bward_core::ItemId::new("i-google"),
+            },
+        )
+        .await
+        .unwrap();
         match read_message::<_, Response>(&mut client).await.unwrap() {
             Response::ItemDraft(d) => assert_eq!(d.name, "Google"),
             other => panic!("unexpected: {other:?}"),
@@ -573,9 +698,14 @@ mod tests {
             let act = act.clone();
             async move { serve(&mut server, backend, config, act).await.unwrap() }
         });
-        write_message(&mut client, &Request::GetItem {
-            item_id: bward_core::ItemId::new("i-google"),
-        }).await.unwrap();
+        write_message(
+            &mut client,
+            &Request::GetItem {
+                item_id: bward_core::ItemId::new("i-google"),
+            },
+        )
+        .await
+        .unwrap();
         match read_message::<_, Response>(&mut client).await.unwrap() {
             Response::Error(_) => {}
             other => panic!("expected Error, got: {other:?}"),
@@ -592,12 +722,17 @@ mod tests {
 
         // Store a timestamp 16 minutes in the past relative to real wall clock.
         let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-        act.last_unix.store(now.saturating_sub(16 * 60), Ordering::Relaxed);
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        act.last_unix
+            .store(now.saturating_sub(16 * 60), Ordering::Relaxed);
 
         let auto_lock_secs: u64 = 15 * 60;
-        assert!(now.saturating_sub(act.last()) >= auto_lock_secs,
-            "test setup: real-clock activity should be older than threshold");
+        assert!(
+            now.saturating_sub(act.last()) >= auto_lock_secs,
+            "test setup: real-clock activity should be older than threshold"
+        );
 
         // Run the lock check inline (the production scheduler is in lib.rs).
         {

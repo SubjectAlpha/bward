@@ -17,7 +17,10 @@ pub struct UnlockState {
 
 impl UnlockState {
     pub fn new() -> Self {
-        Self { password: TextInput::new(true), error: None }
+        Self {
+            password: TextInput::new(true),
+            error: None,
+        }
     }
 }
 
@@ -37,7 +40,9 @@ pub fn handle_key(state: &mut UnlockState, key: KeyEvent) -> UnlockAction {
             state.error = Some("master password is required".into());
             return UnlockAction::None;
         }
-        return UnlockAction::Submit { password: state.password.value().to_string() };
+        return UnlockAction::Submit {
+            password: state.password.value().to_string(),
+        };
     }
     state.password.handle_key(key);
     UnlockAction::None
@@ -45,18 +50,20 @@ pub fn handle_key(state: &mut UnlockState, key: KeyEvent) -> UnlockAction {
 
 pub fn render(f: &mut Frame<'_>, state: &UnlockState) {
     let area = f.area();
-    let outer = Block::default().borders(Borders::ALL).title("bward · unlock");
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .title("bward · unlock");
     let inner = outer.inner(area);
     f.render_widget(outer, area);
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),  // notice
-            Constraint::Length(1),  // pw line
-            Constraint::Length(1),  // spacer
-            Constraint::Length(1),  // error
-            Constraint::Length(1),  // help
+            Constraint::Length(1), // notice
+            Constraint::Length(1), // pw line
+            Constraint::Length(1), // spacer
+            Constraint::Length(1), // error
+            Constraint::Length(1), // help
         ])
         .split(inner);
 
@@ -72,10 +79,7 @@ pub fn render(f: &mut Frame<'_>, state: &UnlockState) {
     if let Some(err) = &state.error {
         f.render_widget(Paragraph::new(err.clone()), rows[3]);
     }
-    f.render_widget(
-        Paragraph::new("Enter to unlock · ^C to abort"),
-        rows[4],
-    );
+    f.render_widget(Paragraph::new("Enter to unlock · ^C to abort"), rows[4]);
 }
 
 #[cfg(test)]
@@ -83,7 +87,9 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+    fn k(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
 
     #[test]
     fn submit_returns_password() {
@@ -92,7 +98,12 @@ mod tests {
             handle_key(&mut s, k(KeyCode::Char(c)));
         }
         let act = handle_key(&mut s, k(KeyCode::Enter));
-        assert_eq!(act, UnlockAction::Submit { password: "hunter2".into() });
+        assert_eq!(
+            act,
+            UnlockAction::Submit {
+                password: "hunter2".into()
+            }
+        );
     }
 
     #[test]
@@ -106,7 +117,10 @@ mod tests {
     #[test]
     fn ctrl_c_aborts() {
         let mut s = UnlockState::new();
-        let act = handle_key(&mut s, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        let act = handle_key(
+            &mut s,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        );
         assert_eq!(act, UnlockAction::Abort);
     }
 }

@@ -32,7 +32,8 @@ pub fn seal(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
 
     let key = derive_key(password, &salt)?;
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
-    let ct = cipher.encrypt(Nonce::from_slice(&nonce), plaintext)
+    let ct = cipher
+        .encrypt(Nonce::from_slice(&nonce), plaintext)
         .map_err(|_| CryptoError::Decrypt)?;
 
     let mut out = Vec::with_capacity(SALT_LEN + NONCE_LEN + ct.len());
@@ -52,7 +53,8 @@ pub fn open(password: &str, envelope: &[u8]) -> Result<Vec<u8>, CryptoError> {
 
     let key = derive_key(password, salt)?;
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
-    let pt = cipher.decrypt(Nonce::from_slice(nonce), ct)
+    let pt = cipher
+        .decrypt(Nonce::from_slice(nonce), ct)
         .map_err(|_| CryptoError::Mac)?;
     Ok(pt)
 }
@@ -62,7 +64,8 @@ fn derive_key(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], CryptoError>
         .map_err(|e| CryptoError::Kdf(format!("argon2 params: {e}")))?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut out = [0u8; KEY_LEN];
-    argon.hash_password_into(password.as_bytes(), salt, &mut out)
+    argon
+        .hash_password_into(password.as_bytes(), salt, &mut out)
         .map_err(|e| CryptoError::Kdf(format!("argon2: {e}")))?;
     Ok(out)
 }

@@ -11,11 +11,10 @@ async fn prelogin_pbkdf2_account_returns_iterations() {
     Mock::given(method("POST"))
         .and(path("/api/accounts/prelogin"))
         .and(body_json_string(r#"{"email":"me@example.com"}"#))
-        .respond_with(ResponseTemplate::new(200)
-            .set_body_json(serde_json::json!({
-                "kdf": 0,
-                "kdfIterations": 600000
-            })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "kdf": 0,
+            "kdfIterations": 600000
+        })))
         .mount(&server)
         .await;
 
@@ -33,22 +32,26 @@ async fn prelogin_argon2id_account_returns_full_params() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/api/accounts/prelogin"))
-        .respond_with(ResponseTemplate::new(200)
-            .set_body_json(serde_json::json!({
-                "kdf": 1,
-                "kdfIterations": 3,
-                "kdfMemory": 65536,
-                "kdfParallelism": 4
-            })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "kdf": 1,
+            "kdfIterations": 3,
+            "kdfMemory": 65536,
+            "kdfParallelism": 4
+        })))
         .mount(&server)
         .await;
 
     let client = ApiClient::new(&server.uri(), "dev-uuid".into()).unwrap();
     let pl = client.prelogin("me@example.com").await.unwrap();
     let kdf = pl.to_kdf_params().unwrap();
-    assert!(matches!(kdf, KdfParams::Argon2id {
-        iterations: 3, memory_kib: 65536, parallelism: 4,
-    }));
+    assert!(matches!(
+        kdf,
+        KdfParams::Argon2id {
+            iterations: 3,
+            memory_kib: 65536,
+            parallelism: 4,
+        }
+    ));
 }
 
 #[tokio::test]
@@ -56,11 +59,10 @@ async fn prelogin_argon2id_missing_memory_errors() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/api/accounts/prelogin"))
-        .respond_with(ResponseTemplate::new(200)
-            .set_body_json(serde_json::json!({
-                "kdf": 1,
-                "kdfIterations": 3
-            })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "kdf": 1,
+            "kdfIterations": 3
+        })))
         .mount(&server)
         .await;
 

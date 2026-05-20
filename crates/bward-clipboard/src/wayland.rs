@@ -23,7 +23,9 @@ impl Clipboard for WaylandClipboard {
         }
         if targets.primary {
             if let Err(e) = wl_copy(text, true) {
-                tracing::debug!("wl-copy --primary failed (compositor may lack primary-selection-v1): {e}");
+                tracing::debug!(
+                    "wl-copy --primary failed (compositor may lack primary-selection-v1): {e}"
+                );
             }
         }
         Ok(())
@@ -32,7 +34,9 @@ impl Clipboard for WaylandClipboard {
 
 fn wl_copy(text: &str, primary: bool) -> Result<(), ClipboardError> {
     let mut cmd = Command::new("wl-copy");
-    if primary { cmd.arg("--primary"); }
+    if primary {
+        cmd.arg("--primary");
+    }
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -43,15 +47,21 @@ fn wl_copy(text: &str, primary: bool) -> Result<(), ClipboardError> {
             _ => ClipboardError::Other(format!("spawn wl-copy: {e}")),
         })?;
     {
-        let stdin = child.stdin.as_mut()
+        let stdin = child
+            .stdin
+            .as_mut()
             .ok_or_else(|| ClipboardError::Other("wl-copy stdin missing".into()))?;
-        stdin.write_all(text.as_bytes())
+        stdin
+            .write_all(text.as_bytes())
             .map_err(|e| ClipboardError::Other(format!("write wl-copy: {e}")))?;
     }
-    let status = child.wait()
+    let status = child
+        .wait()
         .map_err(|e| ClipboardError::Other(format!("wait wl-copy: {e}")))?;
     if !status.success() {
-        return Err(ClipboardError::Other(format!("wl-copy exited with {status}")));
+        return Err(ClipboardError::Other(format!(
+            "wl-copy exited with {status}"
+        )));
     }
     Ok(())
 }

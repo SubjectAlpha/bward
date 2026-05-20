@@ -16,7 +16,10 @@ pub struct SetupState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field { Server, Email }
+pub enum Field {
+    Server,
+    Email,
+}
 
 impl Default for SetupState {
     fn default() -> Self {
@@ -51,7 +54,10 @@ pub fn handle_key(state: &mut SetupState, key: KeyEvent) -> SetupAction {
         KeyCode::Enter => {
             // Enter in the second field submits; in the first, advance.
             match state.focus {
-                Field::Server => { state.focus = Field::Email; SetupAction::None }
+                Field::Server => {
+                    state.focus = Field::Email;
+                    SetupAction::None
+                }
                 Field::Email => {
                     if state.email.value().is_empty() {
                         state.error = Some("email is required".into());
@@ -70,8 +76,12 @@ pub fn handle_key(state: &mut SetupState, key: KeyEvent) -> SetupAction {
         }
         _ => {
             match state.focus {
-                Field::Server => { state.server.handle_key(key); }
-                Field::Email  => { state.email.handle_key(key); }
+                Field::Server => {
+                    state.server.handle_key(key);
+                }
+                Field::Email => {
+                    state.email.handle_key(key);
+                }
             }
             SetupAction::None
         }
@@ -80,18 +90,20 @@ pub fn handle_key(state: &mut SetupState, key: KeyEvent) -> SetupAction {
 
 pub fn render(f: &mut Frame<'_>, state: &SetupState) {
     let area = f.area();
-    let outer = Block::default().borders(Borders::ALL).title("bward · setup");
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .title("bward · setup");
     let inner = outer.inner(area);
     f.render_widget(outer, area);
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),  // server label + field
-            Constraint::Length(1),  // email  label + field
-            Constraint::Length(1),  // spacer
-            Constraint::Length(1),  // error
-            Constraint::Length(1),  // help
+            Constraint::Length(1), // server label + field
+            Constraint::Length(1), // email  label + field
+            Constraint::Length(1), // spacer
+            Constraint::Length(1), // error
+            Constraint::Length(1), // help
         ])
         .split(inner);
 
@@ -100,14 +112,18 @@ pub fn render(f: &mut Frame<'_>, state: &SetupState) {
         .constraints([Constraint::Length(14), Constraint::Min(1)])
         .split(rows[0]);
     f.render_widget(Paragraph::new("Server URL"), server_row[0]);
-    state.server.render_into(server_row[1], f, state.focus == Field::Server);
+    state
+        .server
+        .render_into(server_row[1], f, state.focus == Field::Server);
 
     let email_row = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(14), Constraint::Min(1)])
         .split(rows[1]);
     f.render_widget(Paragraph::new("Email"), email_row[0]);
-    state.email.render_into(email_row[1], f, state.focus == Field::Email);
+    state
+        .email
+        .render_into(email_row[1], f, state.focus == Field::Email);
 
     if let Some(err) = &state.error {
         f.render_widget(Paragraph::new(err.clone()), rows[3]);
@@ -123,7 +139,9 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+    fn k(c: KeyCode) -> KeyEvent {
+        KeyEvent::new(c, KeyModifiers::NONE)
+    }
 
     #[test]
     fn enter_on_server_advances_to_email() {
@@ -142,10 +160,13 @@ mod tests {
             handle_key(&mut s, k(KeyCode::Char(c)));
         }
         let act = handle_key(&mut s, k(KeyCode::Enter));
-        assert_eq!(act, SetupAction::Submit {
-            server: "https://vault.bitwarden.com".to_string(),
-            email: "me@x.com".to_string(),
-        });
+        assert_eq!(
+            act,
+            SetupAction::Submit {
+                server: "https://vault.bitwarden.com".to_string(),
+                email: "me@x.com".to_string(),
+            }
+        );
     }
 
     #[test]
@@ -160,7 +181,10 @@ mod tests {
     #[test]
     fn ctrl_c_aborts() {
         let mut s = SetupState::default();
-        let act = handle_key(&mut s, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        let act = handle_key(
+            &mut s,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        );
         assert_eq!(act, SetupAction::Abort);
     }
 

@@ -18,7 +18,10 @@ fn login_request() -> CipherRequest {
             username: Some("2.encuser".into()),
             password: Some("2.encpass".into()),
             totp: None,
-            uris: vec![LoginUriRequest { uri: Some("2.encuri".into()), match_kind: None }],
+            uris: vec![LoginUriRequest {
+                uri: Some("2.encuri".into()),
+                match_kind: None,
+            }],
         }),
         secure_note: None,
         card: None,
@@ -44,10 +47,14 @@ async fn create_cipher_success() {
     Mock::given(method("POST"))
         .and(path("/api/ciphers"))
         .respond_with(ResponseTemplate::new(200).set_body_json(cipher_response_json()))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
-    let cipher = client.create_cipher("at-1", &login_request()).await.unwrap();
+    let cipher = client
+        .create_cipher("at-1", &login_request())
+        .await
+        .unwrap();
     assert_eq!(cipher.id, "new-cipher-id");
     assert_eq!(cipher.name, "2.encname");
 }
@@ -63,10 +70,14 @@ async fn create_cipher_serializes_login_request_camelcase() {
             "login": { "username": "2.encuser", "password": "2.encpass" }
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(cipher_response_json()))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
-    let cipher = client.create_cipher("at-1", &login_request()).await.unwrap();
+    let cipher = client
+        .create_cipher("at-1", &login_request())
+        .await
+        .unwrap();
     assert_eq!(cipher.id, "new-cipher-id");
 }
 
@@ -76,10 +87,14 @@ async fn update_cipher_success() {
     Mock::given(method("PUT"))
         .and(path("/api/ciphers/existing-id"))
         .respond_with(ResponseTemplate::new(200).set_body_json(cipher_response_json()))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
-    let cipher = client.update_cipher("at-1", "existing-id", &login_request()).await.unwrap();
+    let cipher = client
+        .update_cipher("at-1", "existing-id", &login_request())
+        .await
+        .unwrap();
     assert_eq!(cipher.id, "new-cipher-id");
 }
 
@@ -89,7 +104,8 @@ async fn soft_delete_cipher_success() {
     Mock::given(method("PUT"))
         .and(path("/api/ciphers/c1/delete"))
         .respond_with(ResponseTemplate::new(200))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     client.soft_delete_cipher("at-1", "c1").await.unwrap();
@@ -101,7 +117,8 @@ async fn restore_cipher_success() {
     Mock::given(method("PUT"))
         .and(path("/api/ciphers/c1/restore"))
         .respond_with(ResponseTemplate::new(200))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     client.restore_cipher("at-1", "c1").await.unwrap();
@@ -113,7 +130,8 @@ async fn delete_cipher_success() {
     Mock::given(method("DELETE"))
         .and(path("/api/ciphers/c1"))
         .respond_with(ResponseTemplate::new(200))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     client.delete_cipher("at-1", "c1").await.unwrap();
@@ -125,7 +143,8 @@ async fn mutation_401_returns_unauthorized() {
     Mock::given(method("DELETE"))
         .and(path("/api/ciphers/c1"))
         .respond_with(ResponseTemplate::new(401))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
     let err = client.delete_cipher("expired", "c1").await.unwrap_err();
@@ -138,10 +157,14 @@ async fn create_cipher_400_returns_http_error() {
     Mock::given(method("POST"))
         .and(path("/api/ciphers"))
         .respond_with(ResponseTemplate::new(400).set_body_string("validation failed"))
-        .mount(&server).await;
+        .mount(&server)
+        .await;
 
     let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
-    let err = client.create_cipher("at-1", &login_request()).await.unwrap_err();
+    let err = client
+        .create_cipher("at-1", &login_request())
+        .await
+        .unwrap_err();
     match err {
         ApiError::Http { status, .. } => assert_eq!(status, 400),
         other => panic!("expected Http, got {other:?}"),

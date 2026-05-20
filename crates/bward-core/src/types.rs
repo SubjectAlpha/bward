@@ -4,8 +4,12 @@ use serde::{Deserialize, Serialize};
 pub struct ItemId(pub String);
 
 impl ItemId {
-    pub fn new(s: impl Into<String>) -> Self { Self(s.into()) }
-    pub fn as_str(&self) -> &str { &self.0 }
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -15,10 +19,17 @@ pub struct FolderId(pub String);
 pub struct OrgId(pub String);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BackendState { LoggedOut, Locked, Unlocked }
+pub enum BackendState {
+    LoggedOut,
+    Locked,
+    Unlocked,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MfaMethod { Totp, Email }
+pub enum MfaMethod {
+    Totp,
+    Email,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LoginOutcome {
@@ -40,7 +51,12 @@ pub struct Organization {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ItemKind { Login, Note, Card, Identity }
+pub enum ItemKind {
+    Login,
+    Note,
+    Card,
+    Identity,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VaultItemSummary {
@@ -65,7 +81,9 @@ pub struct LoginItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NoteItem { pub body: String }
+pub struct NoteItem {
+    pub body: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardItem {
@@ -244,11 +262,20 @@ mod draft_tests {
     fn vault_item_to_draft_note_uses_notes_field() {
         let item = VaultItem {
             summary: VaultItemSummary {
-                id: ItemId::new("x"), name: "Codes".into(), username: None, uri_host: None,
-                kind: ItemKind::Note, folder: None, org: None, has_totp: false,
-                favorite: false, deleted: false,
+                id: ItemId::new("x"),
+                name: "Codes".into(),
+                username: None,
+                uri_host: None,
+                kind: ItemKind::Note,
+                folder: None,
+                org: None,
+                has_totp: false,
+                favorite: false,
+                deleted: false,
             },
-            data: VaultItemData::Note(NoteItem { body: "secret".into() }),
+            data: VaultItemData::Note(NoteItem {
+                body: "secret".into(),
+            }),
             notes: Some("secret".into()),
         };
         let d = item.to_draft();
@@ -283,7 +310,8 @@ mod draft_tests {
         let d = ItemDraft {
             name: "Note".into(),
             kind: ItemKind::Note,
-            folder: None, org: None,
+            folder: None,
+            org: None,
             notes: Some("body".into()),
             favorite: false,
             data: ItemDraftData::Note,

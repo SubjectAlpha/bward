@@ -4,8 +4,8 @@
 //! the standalone `sha1` crate (0.10, same digest 0.10 series) for SHA-1 padding.
 //! Both satisfy rsa's `digest::Digest + digest::FixedOutput + ...` bounds.
 
-use rsa::{Oaep, RsaPrivateKey};
 use rsa::pkcs8::DecodePrivateKey;
+use rsa::{Oaep, RsaPrivateKey};
 use sha1::Sha1;
 
 use crate::crypto::enc_string::EncString;
@@ -35,10 +35,7 @@ pub fn rsa_oaep_decrypt(
 
 /// Unwrap an organization key. The wrapped key is typically a type-4 EncString
 /// containing the 64 bytes of OrgKey (32 enc + 32 mac).
-pub fn unwrap_org_key(
-    wrapped: &EncString,
-    private_key_der: &[u8],
-) -> Result<OrgKey, CryptoError> {
+pub fn unwrap_org_key(wrapped: &EncString, private_key_der: &[u8]) -> Result<OrgKey, CryptoError> {
     let buf = wrapped.decrypt_rsa(private_key_der)?;
     OrgKey::try_from_slice(&buf)
 }
@@ -47,8 +44,8 @@ pub fn unwrap_org_key(
 mod tests {
     use super::*;
     use rand::rngs::OsRng;
-    use rsa::pkcs8::EncodePrivateKey;
     use rsa::RsaPublicKey;
+    use rsa::pkcs8::EncodePrivateKey;
 
     fn generate_keypair() -> (Vec<u8>, RsaPublicKey) {
         let mut rng = OsRng;
@@ -117,7 +114,10 @@ mod tests {
         let err = unwrap_org_key(&parsed, &der).unwrap_err();
         assert!(matches!(
             err,
-            CryptoError::InvalidKeyLength { expected: 64, got: 9 }
+            CryptoError::InvalidKeyLength {
+                expected: 64,
+                got: 9
+            }
         ));
     }
 }

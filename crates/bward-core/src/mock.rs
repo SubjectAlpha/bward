@@ -16,7 +16,9 @@ pub struct MockBackend {
 }
 
 impl Default for MockBackend {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MockBackend {
@@ -32,10 +34,25 @@ impl MockBackend {
 
     /// Build a populated, already-unlocked instance with fixture vault data.
     pub fn unlocked_with_fixtures() -> Self {
-        let personal = Folder { id: FolderId("f-personal".into()), name: "Personal".into(), org: None };
-        let work     = Folder { id: FolderId("f-work".into()),     name: "Work".into(),     org: None };
-        let acme_org = Organization { id: OrgId("o-acme".into()), name: "Acme".into() };
-        let shared   = Folder { id: FolderId("f-shared".into()), name: "Shared".into(), org: Some(acme_org.id.clone()) };
+        let personal = Folder {
+            id: FolderId("f-personal".into()),
+            name: "Personal".into(),
+            org: None,
+        };
+        let work = Folder {
+            id: FolderId("f-work".into()),
+            name: "Work".into(),
+            org: None,
+        };
+        let acme_org = Organization {
+            id: OrgId("o-acme".into()),
+            name: "Acme".into(),
+        };
+        let shared = Folder {
+            id: FolderId("f-shared".into()),
+            name: "Shared".into(),
+            org: Some(acme_org.id.clone()),
+        };
 
         let google = VaultItem {
             summary: VaultItemSummary {
@@ -123,25 +140,40 @@ fn draft_to_vault_item(id: ItemId, draft: &ItemDraft) -> VaultItem {
                 uris: l.uris.clone(),
             }),
         ),
-        ItemDraftData::Note => (None, None, false, VaultItemData::Note(NoteItem {
-            body: draft.notes.clone().unwrap_or_default(),
-        })),
-        ItemDraftData::Card(c) => (None, None, false, VaultItemData::Card(CardItem {
-            cardholder: c.cardholder.clone(),
-            number: c.number.clone(),
-            brand: c.brand.clone(),
-            exp_month: c.exp_month.clone(),
-            exp_year: c.exp_year.clone(),
-            cvv: c.cvv.clone(),
-        })),
-        ItemDraftData::Identity(i) => (None, None, false, VaultItemData::Identity(IdentityItem {
-            title: i.title.clone(),
-            first_name: i.first_name.clone(),
-            last_name: i.last_name.clone(),
-            email: i.email.clone(),
-            phone: i.phone.clone(),
-            address: i.address.clone(),
-        })),
+        ItemDraftData::Note => (
+            None,
+            None,
+            false,
+            VaultItemData::Note(NoteItem {
+                body: draft.notes.clone().unwrap_or_default(),
+            }),
+        ),
+        ItemDraftData::Card(c) => (
+            None,
+            None,
+            false,
+            VaultItemData::Card(CardItem {
+                cardholder: c.cardholder.clone(),
+                number: c.number.clone(),
+                brand: c.brand.clone(),
+                exp_month: c.exp_month.clone(),
+                exp_year: c.exp_year.clone(),
+                cvv: c.cvv.clone(),
+            }),
+        ),
+        ItemDraftData::Identity(i) => (
+            None,
+            None,
+            false,
+            VaultItemData::Identity(IdentityItem {
+                title: i.title.clone(),
+                first_name: i.first_name.clone(),
+                last_name: i.last_name.clone(),
+                email: i.email.clone(),
+                phone: i.phone.clone(),
+                address: i.address.clone(),
+            }),
+        ),
     };
     VaultItem {
         summary: VaultItemSummary {
@@ -173,15 +205,21 @@ impl Backend for MockBackend {
     }
 
     async fn submit_mfa(&mut self, code: &str, _method: MfaMethod) -> Result<()> {
-        if !self.pending_mfa { return Err(Error::Backend("no mfa pending".into())); }
-        if code != "000000" { return Err(Error::BadMfa); }
+        if !self.pending_mfa {
+            return Err(Error::Backend("no mfa pending".into()));
+        }
+        if code != "000000" {
+            return Err(Error::BadMfa);
+        }
         self.pending_mfa = false;
         *self = Self::unlocked_with_fixtures();
         Ok(())
     }
 
     async fn unlock(&mut self, password: &str) -> Result<()> {
-        if password != "correct" { return Err(Error::BadPassword); }
+        if password != "correct" {
+            return Err(Error::BadPassword);
+        }
         *self = Self::unlocked_with_fixtures();
         Ok(())
     }
@@ -190,60 +228,102 @@ impl Backend for MockBackend {
         self.state = BackendState::Locked;
     }
 
-    async fn sync(&mut self) -> Result<()> { Ok(()) }
+    async fn sync(&mut self) -> Result<()> {
+        Ok(())
+    }
 
-    fn state(&self) -> BackendState { self.state }
-    fn items(&self) -> &[VaultItem] { &self.items }
-    fn folders(&self) -> &[Folder] { &self.folders }
-    fn organizations(&self) -> &[Organization] { &self.orgs }
+    fn state(&self) -> BackendState {
+        self.state
+    }
+    fn items(&self) -> &[VaultItem] {
+        &self.items
+    }
+    fn folders(&self) -> &[Folder] {
+        &self.folders
+    }
+    fn organizations(&self) -> &[Organization] {
+        &self.orgs
+    }
 
     async fn totp_code(&self, item_id: &ItemId) -> Result<Option<TotpCode>> {
-        let item = self.items.iter().find(|i| &i.summary.id == item_id)
+        let item = self
+            .items
+            .iter()
+            .find(|i| &i.summary.id == item_id)
             .ok_or_else(|| Error::ItemNotFound(item_id.0.clone()))?;
-        if !item.summary.has_totp { return Ok(None); }
-        Ok(Some(TotpCode { code: "482913".into(), expires_at_unix: 9_999_999_999, period_seconds: 30 }))
+        if !item.summary.has_totp {
+            return Ok(None);
+        }
+        Ok(Some(TotpCode {
+            code: "482913".into(),
+            expires_at_unix: 9_999_999_999,
+            period_seconds: 30,
+        }))
     }
 
     async fn get_item(&self, id: &ItemId) -> Result<ItemDraft> {
-        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
-        self.items.iter().find(|i| &i.summary.id == id)
+        if self.state != BackendState::Unlocked {
+            return Err(Error::Locked);
+        }
+        self.items
+            .iter()
+            .find(|i| &i.summary.id == id)
             .map(|i| i.to_draft())
             .ok_or_else(|| Error::ItemNotFound(id.0.clone()))
     }
 
     async fn create_item(&mut self, draft: &ItemDraft) -> Result<()> {
-        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
+        if self.state != BackendState::Unlocked {
+            return Err(Error::Locked);
+        }
         let id = ItemId::new(format!("mock-{}", self.items.len() + 1));
         self.items.push(draft_to_vault_item(id, draft));
         Ok(())
     }
 
     async fn update_item(&mut self, id: &ItemId, draft: &ItemDraft) -> Result<()> {
-        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
-        let item = self.items.iter_mut().find(|i| &i.summary.id == id)
+        if self.state != BackendState::Unlocked {
+            return Err(Error::Locked);
+        }
+        let item = self
+            .items
+            .iter_mut()
+            .find(|i| &i.summary.id == id)
             .ok_or_else(|| Error::ItemNotFound(id.0.clone()))?;
         *item = draft_to_vault_item(id.clone(), draft);
         Ok(())
     }
 
     async fn soft_delete_item(&mut self, id: &ItemId) -> Result<()> {
-        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
-        let item = self.items.iter_mut().find(|i| &i.summary.id == id)
+        if self.state != BackendState::Unlocked {
+            return Err(Error::Locked);
+        }
+        let item = self
+            .items
+            .iter_mut()
+            .find(|i| &i.summary.id == id)
             .ok_or_else(|| Error::ItemNotFound(id.0.clone()))?;
         item.summary.deleted = true;
         Ok(())
     }
 
     async fn restore_item(&mut self, id: &ItemId) -> Result<()> {
-        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
-        let item = self.items.iter_mut().find(|i| &i.summary.id == id && i.summary.deleted)
+        if self.state != BackendState::Unlocked {
+            return Err(Error::Locked);
+        }
+        let item = self
+            .items
+            .iter_mut()
+            .find(|i| &i.summary.id == id && i.summary.deleted)
             .ok_or_else(|| Error::ItemNotFound(id.0.clone()))?;
         item.summary.deleted = false;
         Ok(())
     }
 
     async fn delete_item(&mut self, id: &ItemId) -> Result<()> {
-        if self.state != BackendState::Unlocked { return Err(Error::Locked); }
+        if self.state != BackendState::Unlocked {
+            return Err(Error::Locked);
+        }
         let before = self.items.len();
         self.items.retain(|i| &i.summary.id != id);
         if self.items.len() == before {
@@ -296,12 +376,15 @@ mod tests {
         ItemDraft {
             name: name.into(),
             kind: ItemKind::Login,
-            folder: None, org: None,
-            notes: None, favorite: false,
+            folder: None,
+            org: None,
+            notes: None,
+            favorite: false,
             data: ItemDraftData::Login(LoginDraft {
                 username: Some("u".into()),
                 password: Some("p".into()),
-                totp: None, uris: vec![],
+                totp: None,
+                uris: vec![],
             }),
         }
     }

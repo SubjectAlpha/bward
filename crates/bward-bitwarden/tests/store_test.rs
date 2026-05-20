@@ -2,7 +2,7 @@
 
 use bward_bitwarden::api::types::SyncResponse;
 use bward_bitwarden::crypto::KdfParams;
-use bward_bitwarden::store::{load_session, load_vault, save_session, save_vault, SessionData};
+use bward_bitwarden::store::{SessionData, load_session, load_vault, save_session, save_vault};
 use tempfile::TempDir;
 
 fn minimal_sync_response() -> SyncResponse {
@@ -67,5 +67,9 @@ fn vault_and_session_have_different_salts_with_same_password() {
     save_session(&session_path, "hunter2", &fixture_session()).unwrap();
     let vault_bytes = std::fs::read(&vault_path).unwrap();
     let session_bytes = std::fs::read(&session_path).unwrap();
-    assert_ne!(&vault_bytes[..16], &session_bytes[..16], "salts must differ");
+    assert_ne!(
+        &vault_bytes[..16],
+        &session_bytes[..16],
+        "salts must differ"
+    );
 }

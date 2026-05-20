@@ -41,7 +41,7 @@ pub struct DetailState {
 pub struct TotpDisplay {
     pub code: String,
     pub seconds_remaining: u32,
-    pub fetched_at_window: u64,  // unix_seconds / 30, used to detect window rollover
+    pub fetched_at_window: u64, // unix_seconds / 30, used to detect window rollover
 }
 
 pub fn render(f: &mut Frame<'_>, area: Rect, item: Option<&VaultItemSummary>, state: &DetailState) {
@@ -131,7 +131,9 @@ pub fn render(f: &mut Frame<'_>, area: Rect, item: Option<&VaultItemSummary>, st
 
 fn format_card_number(num: &str) -> String {
     let digits: String = num.chars().filter(|c| c.is_ascii_digit()).collect();
-    digits.as_bytes().chunks(4)
+    digits
+        .as_bytes()
+        .chunks(4)
         .map(|c| std::str::from_utf8(c).unwrap())
         .collect::<Vec<&str>>()
         .join(" ")
@@ -143,8 +145,14 @@ mod tests {
 
     #[test]
     fn formats_card_number_in_4_digit_groups() {
-        assert_eq!(format_card_number("4111111111111111"), "4111 1111 1111 1111");
-        assert_eq!(format_card_number("4111-1111-1111-1111"), "4111 1111 1111 1111");
+        assert_eq!(
+            format_card_number("4111111111111111"),
+            "4111 1111 1111 1111"
+        );
+        assert_eq!(
+            format_card_number("4111-1111-1111-1111"),
+            "4111 1111 1111 1111"
+        );
     }
 
     #[test]

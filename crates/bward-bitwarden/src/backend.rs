@@ -4,23 +4,23 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use bward_core::{
-    Backend, BackendState, Error as CoreError, Folder as DomainFolder, ItemId,
-    LoginOutcome, MfaMethod as CoreMfaMethod, Organization as DomainOrg,
-    Result as CoreResult, TotpCode, VaultItem,
+    Backend, BackendState, Error as CoreError, Folder as DomainFolder, ItemId, LoginOutcome,
+    MfaMethod as CoreMfaMethod, Organization as DomainOrg, Result as CoreResult, TotpCode,
+    VaultItem,
 };
 
-use crate::adapter::{convert, Decrypted};
+use crate::adapter::{Decrypted, convert};
 use crate::api::types::SyncResponse;
 use crate::api::{
-    ApiClient, ApiError, AuthTokens, LoginOutcome as ApiLoginOutcome, MfaProvider,
-    MfaRequest, PasswordLoginRequest,
-};
-use crate::crypto::{
-    derive_master_key, master_password_hash, stretch_master_key, EncKey, EncString,
-    KdfParams, MacKey, MasterKey, OrgKey, StretchedKey,
+    ApiClient, ApiError, AuthTokens, LoginOutcome as ApiLoginOutcome, MfaProvider, MfaRequest,
+    PasswordLoginRequest,
 };
 use crate::crypto::asym::unwrap_org_key;
-use crate::store::{load_session, load_vault, save_session, save_vault, SessionData, StorePaths};
+use crate::crypto::{
+    EncKey, EncString, KdfParams, MacKey, MasterKey, OrgKey, StretchedKey, derive_master_key,
+    master_password_hash, stretch_master_key,
+};
+use crate::store::{SessionData, StorePaths, load_session, load_vault, save_session, save_vault};
 
 pub struct BitwardenBackend {
     client: ApiClient,
@@ -62,8 +62,7 @@ impl BitwardenBackend {
         paths: StorePaths,
         device_identifier: String,
     ) -> CoreResult<Self> {
-        let client = ApiClient::new(server_url, device_identifier.clone())
-            .map_err(api_to_core)?;
+        let client = ApiClient::new(server_url, device_identifier.clone()).map_err(api_to_core)?;
         Ok(Self {
             client,
             state: State::LoggedOut,
@@ -84,7 +83,9 @@ impl BitwardenBackend {
             .map_err(api_to_core)?;
         Ok(Self {
             client,
-            state: State::Locked { kdf: KdfParams::Pbkdf2 { iterations: 600000 } },
+            state: State::Locked {
+                kdf: KdfParams::Pbkdf2 { iterations: 600000 },
+            },
             paths,
             server_url: String::new(),
             email: String::new(),
@@ -119,8 +120,11 @@ impl BitwardenBackend {
         // mk drops here (ZeroizeOnDrop fires)
         drop(mk);
 
-        let Decrypted { items, folders, organizations } =
-            convert(&sync, &user_key, &org_keys);
+        let Decrypted {
+            items,
+            folders,
+            organizations,
+        } = convert(&sync, &user_key, &org_keys);
 
         save_vault(&self.paths.vault, password_for_save, &sync)
             .map_err(|e| CoreError::Backend(format!("save vault: {e}")))?;
@@ -185,14 +189,18 @@ impl BitwardenBackend {
 
 #[async_trait]
 impl Backend for BitwardenBackend {
-    async fn login(&mut self, email: &str, password: &str, server: &str) -> CoreResult<LoginOutcome> {
+    async fn login(
+        &mut self,
+        email: &str,
+        password: &str,
+        server: &str,
+    ) -> CoreResult<LoginOutcome> {
         self.email = email.to_string();
         self.server_url = server.to_string();
 
         let prelogin = self.client.prelogin(email).await.map_err(api_to_core)?;
         let kdf = prelogin.to_kdf_params().map_err(api_to_core)?;
-        let mk = derive_master_key(password, email, &kdf)
-            .map_err(crypto_to_core)?;
+        let mk = derive_master_key(password, email, &kdf).map_err(crypto_to_core)?;
         let pw_hash = master_password_hash(&mk, password, 1).to_vec();
 
         let req = PasswordLoginRequest {
@@ -203,14 +211,22 @@ impl Backend for BitwardenBackend {
         };
         match self.client.login_password(req).await.map_err(api_to_core)? {
             ApiLoginOutcome::Tokens(tokens) => {
-                let sync = self.client.sync(&tokens.access_token).await.map_err(api_to_core)?;
-                self.complete_unlock(mk, kdf, tokens, sync, password).await?;
+                let sync = self
+                    .client
+                    .sync(&tokens.access_token)
+                    .await
+                    .map_err(api_to_core)?;
+                self.complete_unlock(mk, kdf, tokens, sync, password)
+                    .await?;
                 Ok(LoginOutcome::Unlocked)
             }
-            ApiLoginOutcome::MfaRequired { providers, captcha_required: _, captcha_bypass_token } => {
-                let methods: Vec<CoreMfaMethod> = providers.iter()
-                    .filter_map(api_mfa_to_core)
-                    .collect();
+            ApiLoginOutcome::MfaRequired {
+                providers,
+                captcha_required: _,
+                captcha_bypass_token,
+            } => {
+                let methods: Vec<CoreMfaMethod> =
+                    providers.iter().filter_map(api_mfa_to_core).collect();
                 self.state = State::AwaitingMfa {
                     master_password: password.to_string(),
                     master_password_hash: pw_hash,
@@ -229,7 +245,11 @@ impl Backend for BitwardenBackend {
         // back via mem::replace only on success.
         let (master_password, master_password_hash, master_key_seed, kdf) = match &self.state {
             State::AwaitingMfa {
-                master_password, master_password_hash, master_key, kdf, ..
+                master_password,
+                master_password_hash,
+                master_key,
+                kdf,
+                ..
             } => (
                 master_password.clone(),
                 master_password_hash.clone(),
@@ -259,24 +279,28 @@ impl Backend for BitwardenBackend {
             }
             Err(e) => return Err(api_to_core(e)),
         };
-        let sync = self.client.sync(&tokens.access_token).await.map_err(api_to_core)?;
-        self.complete_unlock(master_key_seed, kdf, tokens, sync, &master_password).await?;
+        let sync = self
+            .client
+            .sync(&tokens.access_token)
+            .await
+            .map_err(api_to_core)?;
+        self.complete_unlock(master_key_seed, kdf, tokens, sync, &master_password)
+            .await?;
         Ok(())
     }
 
     async fn unlock(&mut self, password: &str) -> CoreResult<()> {
-        let session = load_session(&self.paths.session, password)
-            .map_err(|_| CoreError::BadPassword)?;
+        let session =
+            load_session(&self.paths.session, password).map_err(|_| CoreError::BadPassword)?;
         self.client = ApiClient::new(&session.server_url, session.device_identifier.clone())
             .map_err(api_to_core)?;
         self.server_url = session.server_url.clone();
         self.email = session.email.clone();
         self.device_identifier = session.device_identifier.clone();
 
-        let mk = derive_master_key(password, &session.email, &session.kdf)
-            .map_err(crypto_to_core)?;
-        let sync = load_vault(&self.paths.vault, password)
-            .map_err(|_| CoreError::BadPassword)?;
+        let mk =
+            derive_master_key(password, &session.email, &session.kdf).map_err(crypto_to_core)?;
+        let sync = load_vault(&self.paths.vault, password).map_err(|_| CoreError::BadPassword)?;
 
         let stretched = stretch_master_key(&mk);
         let user_key = decrypt_user_key(&sync.profile.key, &stretched)?;
@@ -293,8 +317,11 @@ impl Backend for BitwardenBackend {
         // mk drops here (ZeroizeOnDrop fires)
         drop(mk);
 
-        let Decrypted { items, folders, organizations } =
-            convert(&sync, &user_key, &org_keys);
+        let Decrypted {
+            items,
+            folders,
+            organizations,
+        } = convert(&sync, &user_key, &org_keys);
 
         // Try to refresh access token. If refresh fails (offline), surface
         // Unlocked anyway with stale tokens; sync() will retry later.
@@ -328,8 +355,15 @@ impl Backend for BitwardenBackend {
 
     async fn sync(&mut self) -> CoreResult<()> {
         let State::Unlocked {
-            tokens, user_key, org_keys, items, folders, organizations, ..
-        } = &mut self.state else {
+            tokens,
+            user_key,
+            org_keys,
+            items,
+            folders,
+            organizations,
+            ..
+        } = &mut self.state
+        else {
             return Err(CoreError::Locked);
         };
 
@@ -344,7 +378,10 @@ impl Backend for BitwardenBackend {
                         return Err(CoreError::LoggedOut);
                     }
                 };
-                let resp = self.client.sync(&new_tokens.access_token).await
+                let resp = self
+                    .client
+                    .sync(&new_tokens.access_token)
+                    .await
                     .map_err(api_to_core)?;
                 *tokens = new_tokens;
                 resp
@@ -352,8 +389,11 @@ impl Backend for BitwardenBackend {
             Err(e) => return Err(api_to_core(e)),
         };
 
-        let Decrypted { items: new_items, folders: new_folders, organizations: new_orgs } =
-            convert(&sync_resp, user_key, org_keys);
+        let Decrypted {
+            items: new_items,
+            folders: new_folders,
+            organizations: new_orgs,
+        } = convert(&sync_resp, user_key, org_keys);
         *items = new_items;
         *folders = new_folders;
         *organizations = new_orgs;
@@ -415,10 +455,19 @@ impl Backend for BitwardenBackend {
 
     async fn create_item(&mut self, draft: &bward_core::ItemDraft) -> CoreResult<()> {
         let (access_token, refresh_token, req) = match &self.state {
-            State::Unlocked { tokens, user_key, org_keys, .. } => {
+            State::Unlocked {
+                tokens,
+                user_key,
+                org_keys,
+                ..
+            } => {
                 let req = crate::adapter::draft_to_request(draft, user_key, org_keys)
                     .map_err(crypto_to_core)?;
-                (tokens.access_token.clone(), tokens.refresh_token.clone(), req)
+                (
+                    tokens.access_token.clone(),
+                    tokens.refresh_token.clone(),
+                    req,
+                )
             }
             _ => return Err(CoreError::Locked),
         };
@@ -427,7 +476,10 @@ impl Backend for BitwardenBackend {
             Ok(_) => {}
             Err(ApiError::Unauthorized) => {
                 let new_access = self.refresh_or_logout(&refresh_token).await?;
-                self.client.create_cipher(&new_access, &req).await.map_err(api_to_core)?;
+                self.client
+                    .create_cipher(&new_access, &req)
+                    .await
+                    .map_err(api_to_core)?;
             }
             Err(e) => return Err(api_to_core(e)),
         }
@@ -437,10 +489,19 @@ impl Backend for BitwardenBackend {
 
     async fn update_item(&mut self, id: &ItemId, draft: &bward_core::ItemDraft) -> CoreResult<()> {
         let (access_token, refresh_token, req) = match &self.state {
-            State::Unlocked { tokens, user_key, org_keys, .. } => {
+            State::Unlocked {
+                tokens,
+                user_key,
+                org_keys,
+                ..
+            } => {
                 let req = crate::adapter::draft_to_request(draft, user_key, org_keys)
                     .map_err(crypto_to_core)?;
-                (tokens.access_token.clone(), tokens.refresh_token.clone(), req)
+                (
+                    tokens.access_token.clone(),
+                    tokens.refresh_token.clone(),
+                    req,
+                )
             }
             _ => return Err(CoreError::Locked),
         };
@@ -450,7 +511,10 @@ impl Backend for BitwardenBackend {
             Ok(_) => {}
             Err(ApiError::Unauthorized) => {
                 let new_access = self.refresh_or_logout(&refresh_token).await?;
-                self.client.update_cipher(&new_access, &cid, &req).await.map_err(api_to_core)?;
+                self.client
+                    .update_cipher(&new_access, &cid, &req)
+                    .await
+                    .map_err(api_to_core)?;
             }
             Err(e) => return Err(api_to_core(e)),
         }
@@ -465,7 +529,10 @@ impl Backend for BitwardenBackend {
             Ok(()) => {}
             Err(ApiError::Unauthorized) => {
                 let new_access = self.refresh_or_logout(&refresh_token).await?;
-                self.client.soft_delete_cipher(&new_access, &cid).await.map_err(api_to_core)?;
+                self.client
+                    .soft_delete_cipher(&new_access, &cid)
+                    .await
+                    .map_err(api_to_core)?;
             }
             Err(e) => return Err(api_to_core(e)),
         }
@@ -480,7 +547,10 @@ impl Backend for BitwardenBackend {
             Ok(()) => {}
             Err(ApiError::Unauthorized) => {
                 let new_access = self.refresh_or_logout(&refresh_token).await?;
-                self.client.restore_cipher(&new_access, &cid).await.map_err(api_to_core)?;
+                self.client
+                    .restore_cipher(&new_access, &cid)
+                    .await
+                    .map_err(api_to_core)?;
             }
             Err(e) => return Err(api_to_core(e)),
         }
@@ -495,7 +565,10 @@ impl Backend for BitwardenBackend {
             Ok(()) => {}
             Err(ApiError::Unauthorized) => {
                 let new_access = self.refresh_or_logout(&refresh_token).await?;
-                self.client.delete_cipher(&new_access, &cid).await.map_err(api_to_core)?;
+                self.client
+                    .delete_cipher(&new_access, &cid)
+                    .await
+                    .map_err(api_to_core)?;
             }
             Err(e) => return Err(api_to_core(e)),
         }
@@ -514,15 +587,23 @@ fn api_mfa_to_core(p: &MfaProvider) -> Option<CoreMfaMethod> {
 
 fn decrypt_user_key(enc: &str, stretched: &StretchedKey) -> CoreResult<StretchedKey> {
     let parsed = EncString::parse(enc).map_err(crypto_to_core)?;
-    let bytes = parsed.decrypt_symmetric(stretched).map_err(crypto_to_core)?;
+    let bytes = parsed
+        .decrypt_symmetric(stretched)
+        .map_err(crypto_to_core)?;
     if bytes.len() != 64 {
-        return Err(CoreError::Backend(format!("user key wrong length: {}", bytes.len())));
+        return Err(CoreError::Backend(format!(
+            "user key wrong length: {}",
+            bytes.len()
+        )));
     }
     let mut enc_arr = [0u8; 32];
     let mut mac_arr = [0u8; 32];
     enc_arr.copy_from_slice(&bytes[..32]);
     mac_arr.copy_from_slice(&bytes[32..]);
-    Ok(StretchedKey::new(EncKey::from_bytes(enc_arr), MacKey::from_bytes(mac_arr)))
+    Ok(StretchedKey::new(
+        EncKey::from_bytes(enc_arr),
+        MacKey::from_bytes(mac_arr),
+    ))
 }
 
 fn decrypt_private_key(enc: &str, user_key: &StretchedKey) -> CoreResult<Vec<u8>> {
@@ -536,8 +617,12 @@ fn unwrap_org_keys(
 ) -> HashMap<bward_core::OrgId, OrgKey> {
     let mut out = HashMap::new();
     for org in orgs {
-        let Ok(parsed) = EncString::parse(&org.key) else { continue };
-        let Ok(key) = unwrap_org_key(&parsed, private_key_der) else { continue };
+        let Ok(parsed) = EncString::parse(&org.key) else {
+            continue;
+        };
+        let Ok(key) = unwrap_org_key(&parsed, private_key_der) else {
+            continue;
+        };
         out.insert(bward_core::OrgId(org.id.clone()), key);
     }
     out
