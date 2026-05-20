@@ -152,6 +152,71 @@ impl FormState {
             _ => None,
         }
     }
+
+    /// Build an edit-mode form pre-filled from an existing draft.
+    pub fn from_draft(draft: &ItemDraft, id: ItemId, folders: &[Folder], orgs: &[Organization]) -> Self {
+        let mut s = Self::new(draft.kind, folders, orgs);
+        s.title = format!("Edit {}", kind_label(draft.kind));
+        s.mode = FormMode::Edit(id);
+
+        s.set_text(FieldId::Name, &draft.name);
+        if let Some(n) = &draft.notes { s.set_text(FieldId::Notes, n); }
+        s.select_choice(FieldId::Folder, &match &draft.folder {
+            Some(f) => ChoiceValue::Folder(f.clone()),
+            None => ChoiceValue::None,
+        });
+        s.select_choice(FieldId::Org, &match &draft.org {
+            Some(o) => ChoiceValue::Org(o.clone()),
+            None => ChoiceValue::None,
+        });
+        s.select_choice(FieldId::Favorite, &ChoiceValue::Bool(draft.favorite));
+
+        match &draft.data {
+            ItemDraftData::Login(l) => {
+                if let Some(v) = &l.username { s.set_text(FieldId::Username, v); }
+                if let Some(v) = &l.password { s.set_text(FieldId::Password, v); }
+                if let Some(v) = &l.totp { s.set_text(FieldId::Totp, v); }
+                if let Some(v) = l.uris.first() { s.set_text(FieldId::Uri, v); }
+            }
+            ItemDraftData::Note => {}
+            ItemDraftData::Card(c) => {
+                if let Some(v) = &c.cardholder { s.set_text(FieldId::Cardholder, v); }
+                if let Some(v) = &c.brand { s.set_text(FieldId::Brand, v); }
+                if let Some(v) = &c.number { s.set_text(FieldId::CardNumber, v); }
+                if let Some(v) = &c.exp_month { s.set_text(FieldId::ExpMonth, v); }
+                if let Some(v) = &c.exp_year { s.set_text(FieldId::ExpYear, v); }
+                if let Some(v) = &c.cvv { s.set_text(FieldId::Cvv, v); }
+            }
+            ItemDraftData::Identity(i) => {
+                if let Some(v) = &i.title { s.set_text(FieldId::Title, v); }
+                if let Some(v) = &i.first_name { s.set_text(FieldId::FirstName, v); }
+                if let Some(v) = &i.last_name { s.set_text(FieldId::LastName, v); }
+                if let Some(v) = &i.email { s.set_text(FieldId::Email, v); }
+                if let Some(v) = &i.phone { s.set_text(FieldId::Phone, v); }
+                if let Some(v) = &i.address { s.set_text(FieldId::Address, v); }
+            }
+        }
+        s.dirty = false;
+        s
+    }
+
+    fn set_text(&mut self, key: FieldId, value: &str) {
+        match self.field_mut(key) {
+            Some(FieldInput::Text(ti)) | Some(FieldInput::Masked(ti)) => {
+                *ti = TextInput::with_value(value, ti.mask);
+            }
+            Some(FieldInput::Multiline(s)) => *s = value.to_string(),
+            _ => {}
+        }
+    }
+
+    fn select_choice(&mut self, key: FieldId, want: &ChoiceValue) {
+        if let Some(FieldInput::Choice { options, selected }) = self.field_mut(key) {
+            if let Some(pos) = options.iter().position(|(_, v)| v == want) {
+                *selected = pos;
+            }
+        }
+    }
 }
 
 fn kind_label(kind: ItemKind) -> &'static str {
@@ -459,5 +524,62 @@ mod tests {
         set_text(&mut s, FieldId::Name, "x");
         let d = s.to_draft().unwrap();
         assert_eq!(d.notes, None);
+    }
+
+    #[test]
+    fn from_draft_roundtrips_login() {
+        let draft = ItemDraft {
+            name: "GitHub".into(),
+            kind: ItemKind::Login,
+            folder: Some(FolderId("f1".into())),
+            org: None,
+            notes: Some("note".into()),
+            favorite: true,
+            data: ItemDraftData::Login(LoginDraft {
+                username: Some("octocat".into()),
+                password: Some("pw".into()),
+                totp: Some("SEED".into()),
+                uris: vec!["https://github.com".into()],
+            }),
+        };
+        let s = FormState::from_draft(&draft, ItemId::new("i1"), &folders(), &orgs());
+        assert_eq!(s.mode, FormMode::Edit(ItemId::new("i1")));
+        assert!(!s.dirty);
+        assert_eq!(s.to_draft().unwrap(), draft);
+    }
+
+    #[test]
+    fn from_draft_roundtrips_note() {
+        let draft = ItemDraft {
+            name: "Codes".into(),
+            kind: ItemKind::Note,
+            folder: None, org: None,
+            notes: Some("body".into()),
+            favorite: false,
+            data: ItemDraftData::Note,
+        };
+        let s = FormState::from_draft(&draft, ItemId::new("n1"), &folders(), &orgs());
+        assert_eq!(s.to_draft().unwrap(), draft);
+    }
+
+    #[test]
+    fn from_draft_roundtrips_card() {
+        let draft = ItemDraft {
+            name: "Visa".into(),
+            kind: ItemKind::Card,
+            folder: None, org: Some(OrgId("o1".into())),
+            notes: None,
+            favorite: false,
+            data: ItemDraftData::Card(CardDraft {
+                cardholder: Some("Jane".into()),
+                brand: Some("Visa".into()),
+                number: Some("4111".into()),
+                exp_month: Some("12".into()),
+                exp_year: Some("2030".into()),
+                cvv: Some("123".into()),
+            }),
+        };
+        let s = FormState::from_draft(&draft, ItemId::new("c1"), &folders(), &orgs());
+        assert_eq!(s.to_draft().unwrap(), draft);
     }
 }
