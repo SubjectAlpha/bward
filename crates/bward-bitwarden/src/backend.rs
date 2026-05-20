@@ -238,6 +238,14 @@ impl Backend for BitwardenBackend {
             trust_device: false,
         };
         let api_outcome = self.client.login_password(req).await.map_err(|e| {
+            let mut fields = vec![
+                bward_log::Field::stage("token"),
+                bward_log::Field::error_kind(api_error_kind(&e)),
+            ];
+            if let ApiError::Http { status, .. } = &e {
+                fields.push(bward_log::Field::http_status(*status));
+            }
+            bward_log::debug("login", &fields);
             bward_log::audit(
                 bward_log::AuditEvent::LoginAttempt,
                 &[
@@ -777,6 +785,23 @@ fn kdf_kind(kdf: &KdfParams) -> bward_log::KdfKind {
     match kdf {
         KdfParams::Pbkdf2 { .. } => bward_log::KdfKind::Pbkdf2,
         KdfParams::Argon2id { .. } => bward_log::KdfKind::Argon2id,
+    }
+}
+
+/// Allowlist-safe classification of an API error for logging (no message bodies,
+/// which could echo server text).
+fn api_error_kind(e: &ApiError) -> &'static str {
+    match e {
+        ApiError::Network(_) => "network",
+        ApiError::BadServerUrl(_) => "bad_server_url",
+        ApiError::Http { .. } => "http",
+        ApiError::InvalidGrant(_) => "invalid_grant",
+        ApiError::BadResponseShape(_) => "bad_response_shape",
+        ApiError::Unauthorized => "unauthorized",
+        ApiError::RateLimited { .. } => "rate_limited",
+        ApiError::CaptchaRequired => "captcha_required",
+        ApiError::Mfa(_) => "mfa",
+        ApiError::BadResponseContent(_) => "bad_response_content",
     }
 }
 
