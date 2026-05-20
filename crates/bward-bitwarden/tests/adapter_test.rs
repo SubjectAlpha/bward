@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use aes::Aes256;
-use aes::cipher::{block_padding::Pkcs7, BlockModeEncrypt, KeyIvInit};
+use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use base64::Engine;
 use bward_bitwarden::adapter::convert;
 use bward_bitwarden::api::types::{
@@ -24,14 +24,19 @@ fn encrypt_type2(enc: &EncKey, mac: &MacKey, iv: [u8; 16], pt: &[u8]) -> String 
     hm.update(&iv);
     hm.update(&ct);
     let tag = hm.finalize().into_bytes();
-    format!("2.{}|{}|{}",
+    format!(
+        "2.{}|{}|{}",
         base64::engine::general_purpose::STANDARD.encode(iv),
         base64::engine::general_purpose::STANDARD.encode(&ct),
-        base64::engine::general_purpose::STANDARD.encode(&tag))
+        base64::engine::general_purpose::STANDARD.encode(&tag)
+    )
 }
 
 fn fixture_user_key() -> StretchedKey {
-    StretchedKey::new(EncKey::from_bytes([0x11u8; 32]), MacKey::from_bytes([0x22u8; 32]))
+    StretchedKey::new(
+        EncKey::from_bytes([0x11u8; 32]),
+        MacKey::from_bytes([0x22u8; 32]),
+    )
 }
 
 fn empty_profile() -> Profile {
@@ -109,7 +114,12 @@ fn login_cipher_with_password_decrypts() {
         password_revision_date: None,
         totp: Some(encrypt_type2(&user.enc, &user.mac, iv, b"JBSWY3DPEHPK3PXP")),
         uris: vec![LoginUri {
-            uri: Some(encrypt_type2(&user.enc, &user.mac, iv, b"https://accounts.google.com")),
+            uri: Some(encrypt_type2(
+                &user.enc,
+                &user.mac,
+                iv,
+                b"https://accounts.google.com",
+            )),
             match_kind: None,
             uri_checksum: None,
         }],
@@ -124,7 +134,10 @@ fn login_cipher_with_password_decrypts() {
     let item = &decrypted.items[0];
     assert_eq!(item.summary.name, "Google");
     assert_eq!(item.summary.username.as_deref(), Some("me@example.com"));
-    assert_eq!(item.summary.uri_host.as_deref(), Some("accounts.google.com"));
+    assert_eq!(
+        item.summary.uri_host.as_deref(),
+        Some("accounts.google.com")
+    );
     assert!(item.summary.has_totp);
     match &item.data {
         VaultItemData::Login(l) => {
@@ -147,6 +160,7 @@ fn decrypt_cipher_sets_favorite_and_deleted_flags() {
     );
     fav_cipher.id = "c-fav".into();
     fav_cipher.favorite = true;
+    // CipherType::Login requires login: Some(..) for the adapter to emit a Login item
     fav_cipher.login = Some(LoginItem {
         username: None,
         password: None,
@@ -181,12 +195,21 @@ fn decrypt_cipher_sets_favorite_and_deleted_flags() {
     let decrypted = convert(&sync, &user, &HashMap::new());
     assert_eq!(decrypted.items.len(), 2);
 
-    let fav_item = decrypted.items.iter().find(|i| i.summary.name == "Fav").expect("Fav cipher missing");
+    let fav_item = decrypted
+        .items
+        .iter()
+        .find(|i| i.summary.name == "Fav")
+        .expect("Fav cipher missing");
     assert!(fav_item.summary.favorite, "favorite should be true");
     assert!(!fav_item.summary.deleted, "deleted should be false");
 
-    let del_item = decrypted.items.iter().find(|i| i.summary.name == "Del").expect("Del cipher missing");
+    let del_item = decrypted
+        .items
+        .iter()
+        .find(|i| i.summary.name == "Del")
+        .expect("Del cipher missing");
     assert!(del_item.summary.deleted, "deleted should be true");
+    assert!(!del_item.summary.favorite, "favorite should be false");
 }
 
 #[test]
@@ -199,9 +222,13 @@ fn org_cipher_without_matching_key_is_skipped() {
     );
     cipher.organization_id = Some("org-1".into());
     cipher.login = Some(LoginItem {
-        username: None, password: None, password_revision_date: None,
-        totp: None, uris: vec![],
-        autofill_on_page_load: None, fido2_credentials: vec![],
+        username: None,
+        password: None,
+        password_revision_date: None,
+        totp: None,
+        uris: vec![],
+        autofill_on_page_load: None,
+        fido2_credentials: vec![],
     });
     let mut sync = empty_sync(empty_profile());
     sync.ciphers.push(cipher);
@@ -219,9 +246,13 @@ fn cipher_with_per_cipher_key_is_skipped() {
     );
     cipher.key = Some("2.percipherkey".into());
     cipher.login = Some(LoginItem {
-        username: None, password: None, password_revision_date: None,
-        totp: None, uris: vec![],
-        autofill_on_page_load: None, fido2_credentials: vec![],
+        username: None,
+        password: None,
+        password_revision_date: None,
+        totp: None,
+        uris: vec![],
+        autofill_on_page_load: None,
+        fido2_credentials: vec![],
     });
     let mut sync = empty_sync(empty_profile());
     sync.ciphers.push(cipher);
@@ -415,16 +446,32 @@ fn org_passes_through_with_plaintext_name() {
         id: "org-1".into(),
         name: "Acme".into(),
         key: "4.wrappedkey".into(),
-        enabled: true, status: 2, kind: 0,
-        seats: None, max_collections: None,
-        use_groups: false, use_directory: false, use_events: false,
-        use_totp: false, use_2fa: false, use_api: false, use_sso: false,
-        use_key_connector: false, use_scim: false, use_custom_permissions: false,
-        use_reset_password: false, use_policies: false,
+        enabled: true,
+        status: 2,
+        kind: 0,
+        seats: None,
+        max_collections: None,
+        use_groups: false,
+        use_directory: false,
+        use_events: false,
+        use_totp: false,
+        use_2fa: false,
+        use_api: false,
+        use_sso: false,
+        use_key_connector: false,
+        use_scim: false,
+        use_custom_permissions: false,
+        use_reset_password: false,
+        use_policies: false,
         permissions: None,
-        family_sponsorship_friendly_name: None, family_sponsorship_available: false,
-        plan_product_type: 0, sso_bound: false, identifier: None,
-        reset_password_enrolled: false, user_id: None, product_tier_type: 0,
+        family_sponsorship_friendly_name: None,
+        family_sponsorship_available: false,
+        plan_product_type: 0,
+        sso_bound: false,
+        identifier: None,
+        reset_password_enrolled: false,
+        user_id: None,
+        product_tier_type: 0,
     });
     let sync = empty_sync(profile);
     let decrypted = convert(&sync, &user, &HashMap::new());
