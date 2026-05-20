@@ -5,7 +5,6 @@ use bward_bitwarden::backend::BitwardenBackend;
 use bward_bitwarden::store::StorePaths;
 use bward_core::Backend;
 use clap::Parser;
-use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
 #[command(name = "bward-agent", version)]
@@ -20,12 +19,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_env("BWARD_LOG").unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    bward_log::init()?;
 
     let args = Args::parse();
     let socket = args.socket.unwrap_or_else(bward_agent::default_socket_path);

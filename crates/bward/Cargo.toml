@@ -20,5 +20,5 @@ anyhow          = { workspace = true }
 clap            = { workspace = true }
 nix             = { workspace = true }
 tokio           = { workspace = true }
-tracing-subscriber = { workspace = true }
+bward-log       = { workspace = true }
 uuid            = { workspace = true }
