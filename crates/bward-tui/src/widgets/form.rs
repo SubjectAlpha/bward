@@ -185,14 +185,20 @@ impl FormState {
         })
     }
 
-    /// Trimmed-empty -> None text value of a Text/Masked/Multiline field.
+    /// Text value of a Text/Masked/Multiline field. Returns `None` when the
+    /// value is empty or contains only whitespace; otherwise the raw value
+    /// (untrimmed, so intentional spaces in secrets are preserved).
     fn text(&self, key: FieldId) -> Option<String> {
         let raw = match self.field(key)? {
             FieldInput::Text(ti) | FieldInput::Masked(ti) => ti.value().to_string(),
             FieldInput::Multiline(s) => s.clone(),
             FieldInput::Choice { .. } => return None,
         };
-        if raw.is_empty() { None } else { Some(raw) }
+        if raw.trim().is_empty() {
+            None
+        } else {
+            Some(raw)
+        }
     }
 
     fn choice(&self, key: FieldId) -> Option<&ChoiceValue> {
@@ -940,6 +946,40 @@ mod tests {
         };
         let s = FormState::from_draft(&draft, ItemId::new("c1"), &folders(), &orgs());
         assert_eq!(s.to_draft().unwrap(), draft);
+    }
+
+    #[test]
+    fn from_draft_roundtrips_identity() {
+        let draft = ItemDraft {
+            name: "Me".into(),
+            kind: ItemKind::Identity,
+            folder: Some(FolderId("f1".into())),
+            org: None,
+            notes: Some("note".into()),
+            favorite: true,
+            data: ItemDraftData::Identity(IdentityDraft {
+                title: Some("Mr".into()),
+                first_name: Some("John".into()),
+                last_name: Some("Smith".into()),
+                email: Some("john@example.com".into()),
+                phone: Some("555-1234".into()),
+                address: Some("1 Main St".into()),
+            }),
+        };
+        let s = FormState::from_draft(&draft, ItemId::new("id1"), &folders(), &orgs());
+        assert_eq!(s.to_draft().unwrap(), draft);
+    }
+
+    #[test]
+    fn whitespace_only_optional_field_is_none() {
+        let mut s = FormState::new(ItemKind::Login, &folders(), &orgs());
+        set_text(&mut s, FieldId::Name, "x");
+        set_text(&mut s, FieldId::Username, "   ");
+        let d = s.to_draft().unwrap();
+        match d.data {
+            ItemDraftData::Login(l) => assert_eq!(l.username, None),
+            _ => panic!(),
+        }
     }
 
     #[test]
