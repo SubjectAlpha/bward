@@ -66,10 +66,11 @@ pub fn init() -> std::io::Result<()> {
     let dir = state_dir();
     std::fs::create_dir_all(&dir)?;
     set_mode(&dir, 0o700);
+    // Pre-create audit.log with 0600 so the appender opens an already-restricted
+    // file (append preserves mode) — audit entries are never world-readable even
+    // on the very first write. The 0700 dir is the backstop.
+    precreate(&dir.join("audit.log"), 0o600);
     let _ = tracing::subscriber::set_global_default(build(&dir));
-    // Best-effort: on the very first run audit.log doesn't exist yet so this
-    // no-ops; a later run tightens it. The 0700 dir is the real protection.
-    set_mode(&dir.join("audit.log"), 0o600);
     Ok(())
 }
 
@@ -80,6 +81,23 @@ fn set_mode(path: &Path, mode: u32) {
 }
 #[cfg(not(unix))]
 fn set_mode(_path: &Path, _mode: u32) {}
+
+#[cfg(unix)]
+fn precreate(path: &Path, mode: u32) {
+    use std::os::unix::fs::OpenOptionsExt;
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(mode)
+        .open(path);
+}
+#[cfg(not(unix))]
+fn precreate(path: &Path, _mode: u32) {
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path);
+}
 
 #[cfg(test)]
 mod tests {

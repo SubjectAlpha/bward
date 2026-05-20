@@ -270,10 +270,12 @@ impl Backend for BitwardenBackend {
                 captcha_required: _,
                 captcha_bypass_token,
             } => {
-                bward_log::audit(
-                    bward_log::AuditEvent::LoginAttempt,
+                // Not a resolved attempt: first factor accepted, second pending.
+                // The LoginAttempt outcome is audited in submit_mfa.
+                bward_log::debug(
+                    "login",
                     &[
-                        bward_log::Field::outcome(bward_log::Outcome::Denied),
+                        bward_log::Field::stage("mfa_required"),
                         bward_log::Field::kdf(kk),
                     ],
                 );
@@ -335,10 +337,11 @@ impl Backend for BitwardenBackend {
                 t
             }
             Err(ApiError::Mfa(_)) => {
+                // Wrong second factor is a denial, not a system error.
                 bward_log::audit(
                     bward_log::AuditEvent::LoginAttempt,
                     &[
-                        bward_log::Field::outcome(bward_log::Outcome::Error),
+                        bward_log::Field::outcome(bward_log::Outcome::Denied),
                         bward_log::Field::kdf(kdf_kind(&kdf)),
                     ],
                 );

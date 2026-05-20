@@ -83,7 +83,7 @@ pub enum LoginOutcome {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PasswordLoginRequest {
     pub email: String,
     pub master_password_hash: Vec<u8>,
@@ -91,7 +91,19 @@ pub struct PasswordLoginRequest {
     pub trust_device: bool,
 }
 
-#[derive(Debug, Clone)]
+// Manual Debug: never print the master-password hash bytes.
+impl std::fmt::Debug for PasswordLoginRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PasswordLoginRequest")
+            .field("email", &self.email)
+            .field("master_password_hash", &"***")
+            .field("kdf", &self.kdf)
+            .field("trust_device", &self.trust_device)
+            .finish()
+    }
+}
+
+#[derive(Clone)]
 pub struct MfaRequest {
     pub email: String,
     pub master_password_hash: Vec<u8>,
@@ -99,6 +111,20 @@ pub struct MfaRequest {
     pub code: String,
     pub provider: MfaProvider,
     pub trust_device: bool,
+}
+
+// Manual Debug: never print the master-password hash or the OTP code.
+impl std::fmt::Debug for MfaRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MfaRequest")
+            .field("email", &self.email)
+            .field("master_password_hash", &"***")
+            .field("kdf", &self.kdf)
+            .field("code", &"***")
+            .field("provider", &self.provider)
+            .field("trust_device", &self.trust_device)
+            .finish()
+    }
 }
 
 /// JSON success body on /identity/connect/token. Bitwarden mixes lowercase
