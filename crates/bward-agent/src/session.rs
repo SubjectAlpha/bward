@@ -156,6 +156,46 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
+        Request::CreateItem { draft } => {
+            let mut g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            match g.create_item(&draft).await {
+                Ok(()) => (Response::Ok, false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
+        Request::UpdateItem { item_id, draft } => {
+            let mut g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            match g.update_item(&item_id, &draft).await {
+                Ok(()) => (Response::Ok, false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
+        Request::SoftDeleteItem { item_id } => {
+            let mut g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            match g.soft_delete_item(&item_id).await {
+                Ok(()) => (Response::Ok, false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
+        Request::RestoreItem { item_id } => {
+            let mut g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            match g.restore_item(&item_id).await {
+                Ok(()) => (Response::Ok, false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
+        Request::DeleteItem { item_id } => {
+            let mut g = backend.lock().await;
+            if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
+            match g.delete_item(&item_id).await {
+                Ok(()) => (Response::Ok, false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
         Request::NeedsSetup => {
             match bward_core::Config::load_from(&config.path) {
                 Ok(None) => (Response::Setup { needs_setup: true, server: None, email: None }, false),
@@ -421,6 +461,69 @@ mod tests {
 
         let after = act.last();
         assert!(after > before, "activity timestamp should advance after a request");
+    }
+
+    #[tokio::test]
+    async fn create_item_via_ipc_appends() {
+        use bward_core::{ItemDraft, ItemDraftData, ItemKind, LoginDraft};
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let act = activity();
+        let (mut client, mut server) = duplex(16 * 1024);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+
+        let draft = ItemDraft {
+            name: "ViaIpc".into(),
+            kind: ItemKind::Login,
+            folder: None, org: None, notes: None, favorite: false,
+            data: ItemDraftData::Login(LoginDraft::default()),
+        };
+        write_message(&mut client, &Request::CreateItem { draft }).await.unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert_eq!(resp, Response::Ok);
+
+        write_message(&mut client, &Request::ListItems).await.unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        match resp {
+            Response::Items(v) => assert!(v.iter().any(|i| i.name == "ViaIpc")),
+            other => panic!("unexpected: {other:?}"),
+        }
+        drop(client);
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn create_item_when_locked_returns_error() {
+        use bward_core::{ItemDraft, ItemDraftData, ItemKind, LoginDraft};
+        let tmp = tempfile::tempdir().unwrap();
+        let mut mock = MockBackend::unlocked_with_fixtures();
+        mock.lock().await;
+        let backend = shared(mock);
+        let config = config_in(&tmp);
+        let act = activity();
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+        let draft = ItemDraft {
+            name: "x".into(), kind: ItemKind::Login,
+            folder: None, org: None, notes: None, favorite: false,
+            data: ItemDraftData::Login(LoginDraft::default()),
+        };
+        write_message(&mut client, &Request::CreateItem { draft }).await.unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert!(matches!(resp, Response::Error(_)));
+        drop(client);
+        let _ = task.await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]

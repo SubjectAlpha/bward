@@ -31,6 +31,11 @@ pub enum Request {
     ListOrganizations,
     GetSecret { item_id: ItemId, field: Field },
     GetTotp { item_id: ItemId },
+    CreateItem { draft: bward_core::ItemDraft },
+    UpdateItem { item_id: ItemId, draft: bward_core::ItemDraft },
+    SoftDeleteItem { item_id: ItemId },
+    RestoreItem { item_id: ItemId },
+    DeleteItem { item_id: ItemId },
     Shutdown,
 }
 
@@ -112,5 +117,31 @@ mod tests {
         let j = serde_json::to_string(&r).unwrap();
         let back: Response = serde_json::from_str(&j).unwrap();
         assert_eq!(back, r);
+    }
+
+    #[test]
+    fn create_item_request_roundtrips() {
+        let req = Request::CreateItem {
+            draft: bward_core::ItemDraft {
+                name: "Google".into(),
+                kind: bward_core::ItemKind::Login,
+                folder: None, org: None, notes: None, favorite: false,
+                data: bward_core::ItemDraftData::Login(bward_core::LoginDraft {
+                    username: Some("u".into()), password: Some("p".into()),
+                    totp: None, uris: vec![],
+                }),
+            },
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let back: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
+    }
+
+    #[test]
+    fn delete_item_request_roundtrips() {
+        let req = Request::DeleteItem { item_id: ItemId::new("c1") };
+        let json = serde_json::to_string(&req).unwrap();
+        let back: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
     }
 }
