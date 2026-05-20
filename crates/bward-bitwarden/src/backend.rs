@@ -196,6 +196,13 @@ impl Backend for BitwardenBackend {
         server: &str,
     ) -> CoreResult<LoginOutcome> {
         self.email = email.to_string();
+        // Rebuild the API client to target the real server. The client may have
+        // been constructed with a placeholder (config-less first run); the
+        // `server` argument is the authoritative value at login time.
+        if !server.is_empty() && server != self.server_url {
+            self.client =
+                ApiClient::new(server, self.device_identifier.clone()).map_err(api_to_core)?;
+        }
         self.server_url = server.to_string();
 
         let prelogin = self.client.prelogin(email).await.map_err(api_to_core)?;

@@ -99,6 +99,19 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
             server,
             password,
         } => {
+            // The TUI leaves `server` empty and relies on the configured value
+            // (written by SetupConfig). Fall back to config so the backend can
+            // point its API client at the right server instead of the
+            // placeholder it was constructed with on a config-less first run.
+            let server = if server.is_empty() {
+                bward_core::Config::load_from(&config.path)
+                    .ok()
+                    .flatten()
+                    .map(|c| c.server_url)
+                    .unwrap_or(server)
+            } else {
+                server
+            };
             let mut g = backend.lock().await;
             match g.login(&email, &password, &server).await {
                 Ok(bward_core::LoginOutcome::Unlocked) => {
