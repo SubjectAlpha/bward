@@ -10,6 +10,8 @@ use bward_core::{
     LoginDraft, OrgId, Organization,
 };
 
+use crossterm::event::KeyEvent;
+
 use crate::widgets::text_input::TextInput;
 
 /// The value carried by a cyclable Choice field.
@@ -217,6 +219,82 @@ impl FormState {
             }
         }
     }
+
+    /// Apply a key. Returns the resulting action (None unless Submit/Cancel).
+    pub fn handle_key(&mut self, key: KeyEvent) -> FormAction {
+        use crossterm::event::{KeyCode, KeyModifiers};
+
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('s') => return FormAction::Submit,
+                KeyCode::Char('r') => { self.toggle_reveal(); return FormAction::None; }
+                _ => {}
+            }
+        }
+        match key.code {
+            KeyCode::Esc => return FormAction::Cancel,
+            KeyCode::Tab | KeyCode::Down => { self.focus_next(); return FormAction::None; }
+            KeyCode::BackTab | KeyCode::Up => { self.focus_prev(); return FormAction::None; }
+            _ => {}
+        }
+
+        let focused_is_choice = matches!(
+            self.fields.get(self.focused).map(|f| &f.input),
+            Some(FieldInput::Choice { .. })
+        );
+        if focused_is_choice {
+            match key.code {
+                KeyCode::Left => self.cycle_choice(-1),
+                KeyCode::Right => self.cycle_choice(1),
+                _ => {}
+            }
+            return FormAction::None;
+        }
+
+        if let Some(field) = self.fields.get_mut(self.focused) {
+            match &mut field.input {
+                FieldInput::Text(ti) | FieldInput::Masked(ti) => {
+                    let before = ti.value().to_string();
+                    ti.handle_key(key);
+                    if ti.value() != before { self.dirty = true; }
+                }
+                FieldInput::Multiline(s) => match key.code {
+                    KeyCode::Char(c) => { s.push(c); self.dirty = true; }
+                    KeyCode::Backspace => { if s.pop().is_some() { self.dirty = true; } }
+                    KeyCode::Enter => { s.push('\n'); self.dirty = true; }
+                    _ => {}
+                },
+                FieldInput::Choice { .. } => {}
+            }
+        }
+        FormAction::None
+    }
+
+    fn focus_next(&mut self) {
+        if self.fields.is_empty() { return; }
+        self.focused = (self.focused + 1) % self.fields.len();
+    }
+    fn focus_prev(&mut self) {
+        if self.fields.is_empty() { return; }
+        self.focused = (self.focused + self.fields.len() - 1) % self.fields.len();
+    }
+    fn cycle_choice(&mut self, delta: i32) {
+        if let Some(FieldInput::Choice { options, selected }) =
+            self.fields.get_mut(self.focused).map(|f| &mut f.input)
+        {
+            let n = options.len() as i32;
+            if n == 0 { return; }
+            *selected = (*selected as i32 + delta).rem_euclid(n) as usize;
+            self.dirty = true;
+        }
+    }
+    fn toggle_reveal(&mut self) {
+        if let Some(FieldInput::Masked(ti)) =
+            self.fields.get_mut(self.focused).map(|f| &mut f.input)
+        {
+            ti.mask = !ti.mask;
+        }
+    }
 }
 
 fn kind_label(kind: ItemKind) -> &'static str {
@@ -305,6 +383,9 @@ fn build_fields(kind: ItemKind, folders: &[Folder], orgs: &[Organization]) -> Ve
 mod tests {
     use super::*;
     use bward_core::{Folder, Organization};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    fn k(c: KeyCode) -> KeyEvent { KeyEvent::new(c, KeyModifiers::NONE) }
+    fn ctrl(c: char) -> KeyEvent { KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL) }
 
     fn folders() -> Vec<Folder> {
         vec![
@@ -581,5 +662,74 @@ mod tests {
         };
         let s = FormState::from_draft(&draft, ItemId::new("c1"), &folders(), &orgs());
         assert_eq!(s.to_draft().unwrap(), draft);
+    }
+
+    #[test]
+    fn tab_and_shifttab_move_focus_with_wrap() {
+        let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
+        let n = s.fields.len();
+        assert_eq!(s.focused, 0);
+        s.handle_key(k(KeyCode::Tab));
+        assert_eq!(s.focused, 1);
+        s.focused = 0;
+        s.handle_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+        assert_eq!(s.focused, n - 1);
+        s.handle_key(k(KeyCode::Tab));
+        assert_eq!(s.focused, 0);
+    }
+
+    #[test]
+    fn typing_into_focused_text_field_edits_and_marks_dirty() {
+        let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
+        s.handle_key(k(KeyCode::Char('h')));
+        s.handle_key(k(KeyCode::Char('i')));
+        assert_eq!(s.text(FieldId::Name), Some("hi".to_string()));
+        assert!(s.dirty);
+    }
+
+    #[test]
+    fn left_right_cycle_choice_field() {
+        let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
+        let folder_pos = s.fields.iter().position(|f| f.key == FieldId::Folder).unwrap();
+        s.focused = folder_pos;
+        s.handle_key(k(KeyCode::Right));
+        assert_eq!(s.choice(FieldId::Folder), Some(&ChoiceValue::Folder(FolderId("f1".into()))));
+        assert!(s.dirty);
+        s.focused = folder_pos;
+        if let Some(FieldInput::Choice { selected, .. }) = s.field_mut(FieldId::Folder) { *selected = 0; }
+        s.handle_key(k(KeyCode::Left));
+        assert_eq!(s.choice(FieldId::Folder), Some(&ChoiceValue::Folder(FolderId("f2".into()))));
+    }
+
+    #[test]
+    fn ctrl_r_toggles_mask_on_focused_masked_field() {
+        let mut s = FormState::new(ItemKind::Login, &folders(), &orgs());
+        let pw = s.fields.iter().position(|f| f.key == FieldId::Password).unwrap();
+        s.focused = pw;
+        assert!(matches!(s.field(FieldId::Password), Some(FieldInput::Masked(ti)) if ti.mask));
+        s.handle_key(ctrl('r'));
+        assert!(matches!(s.field(FieldId::Password), Some(FieldInput::Masked(ti)) if !ti.mask));
+    }
+
+    #[test]
+    fn ctrl_s_returns_submit() {
+        let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
+        assert_eq!(s.handle_key(ctrl('s')), FormAction::Submit);
+    }
+
+    #[test]
+    fn esc_returns_cancel() {
+        let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
+        assert_eq!(s.handle_key(k(KeyCode::Esc)), FormAction::Cancel);
+    }
+
+    #[test]
+    fn arrows_up_down_navigate_non_choice() {
+        let mut s = FormState::new(ItemKind::Login, &folders(), &orgs());
+        s.focused = 0;
+        s.handle_key(k(KeyCode::Down));
+        assert_eq!(s.focused, 1);
+        s.handle_key(k(KeyCode::Up));
+        assert_eq!(s.focused, 0);
     }
 }
