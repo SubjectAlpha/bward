@@ -104,11 +104,11 @@ impl MainState {
 
 fn pass_tree_filter(item: &VaultItemSummary, filter: &ItemFilter) -> bool {
     match filter {
-        ItemFilter::All => true,
-        ItemFilter::Vault => item.org.is_none(),
-        ItemFilter::Org(id) => item.org.as_ref() == Some(id),
-        ItemFilter::Folder(id) => item.folder.as_ref() == Some(id),
-        ItemFilter::Trash => false,
+        ItemFilter::Trash => item.deleted,
+        ItemFilter::All => !item.deleted,
+        ItemFilter::Vault => !item.deleted && item.org.is_none(),
+        ItemFilter::Org(id) => !item.deleted && item.org.as_ref() == Some(id),
+        ItemFilter::Folder(id) => !item.deleted && item.folder.as_ref() == Some(id),
     }
 }
 
@@ -231,5 +231,30 @@ mod tests {
         s.move_down();
         s.move_down();
         assert_eq!(s.list_selected, 1);
+    }
+
+    fn fake_del(id: &str, name: &str, deleted: bool) -> VaultItemSummary {
+        let mut s = fake(id, name, None);
+        s.deleted = deleted;
+        s
+    }
+
+    #[test]
+    fn live_views_hide_deleted_items() {
+        let items = vec![fake_del("1", "Live", false), fake_del("2", "Trashed", true)];
+        let s = MainState::new(items, TreeWidget::from_data(&[], &[]));
+        let names: Vec<&str> = s.filtered().iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, vec!["Live"]);
+    }
+
+    #[test]
+    fn trash_filter_shows_only_deleted() {
+        let items = vec![fake_del("1", "Live", false), fake_del("2", "Trashed", true)];
+        let s = MainState::new(items, TreeWidget::from_data(&[], &[]));
+        let only_trash: Vec<&VaultItemSummary> = s.all_items.iter()
+            .filter(|i| pass_tree_filter(i, &ItemFilter::Trash))
+            .collect();
+        assert_eq!(only_trash.len(), 1);
+        assert_eq!(only_trash[0].name, "Trashed");
     }
 }
