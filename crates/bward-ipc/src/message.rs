@@ -29,6 +29,7 @@ pub enum Request {
     ListItems,
     ListFolders,
     ListOrganizations,
+    GetItem { item_id: ItemId },
     GetSecret { item_id: ItemId, field: Field },
     GetTotp { item_id: ItemId },
     CreateItem { draft: bward_core::ItemDraft },
@@ -50,6 +51,7 @@ pub enum Response {
     Folders(Vec<Folder>),
     Organizations(Vec<Organization>),
     Secret(String),
+    ItemDraft(bward_core::ItemDraft),
     Totp { code: String, expires_at_unix: u64, period_seconds: u32 },
     Error(String),
 }
@@ -143,5 +145,26 @@ mod tests {
         let json = serde_json::to_string(&req).unwrap();
         let back: Request = serde_json::from_str(&json).unwrap();
         assert_eq!(back, req);
+    }
+
+    #[test]
+    fn get_item_request_roundtrips() {
+        let req = Request::GetItem { item_id: ItemId::new("abc") };
+        let json = serde_json::to_string(&req).unwrap();
+        let back: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
+    }
+
+    #[test]
+    fn item_draft_response_roundtrips() {
+        let resp = Response::ItemDraft(bward_core::ItemDraft {
+            name: "x".into(),
+            kind: bward_core::ItemKind::Note,
+            folder: None, org: None, notes: Some("n".into()), favorite: false,
+            data: bward_core::ItemDraftData::Note,
+        });
+        let json = serde_json::to_string(&resp).unwrap();
+        let back: Response = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, resp);
     }
 }
