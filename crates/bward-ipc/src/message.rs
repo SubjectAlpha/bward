@@ -51,7 +51,7 @@ pub enum Response {
     Folders(Vec<Folder>),
     Organizations(Vec<Organization>),
     Secret(String),
-    ItemDraft(bward_core::ItemDraft),
+    ItemDraft(Box<bward_core::ItemDraft>),
     Totp { code: String, expires_at_unix: u64, period_seconds: u32 },
     Error(String),
 }
@@ -157,12 +157,12 @@ mod tests {
 
     #[test]
     fn item_draft_response_roundtrips() {
-        let resp = Response::ItemDraft(bward_core::ItemDraft {
+        let resp = Response::ItemDraft(Box::new(bward_core::ItemDraft {
             name: "x".into(),
             kind: bward_core::ItemKind::Note,
             folder: None, org: None, notes: Some("n".into()), favorite: false,
             data: bward_core::ItemDraftData::Note,
-        });
+        }));
         let json = serde_json::to_string(&resp).unwrap();
         let back: Response = serde_json::from_str(&json).unwrap();
         assert_eq!(back, resp);

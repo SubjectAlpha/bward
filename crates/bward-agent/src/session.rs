@@ -147,7 +147,7 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
             let g = backend.lock().await;
             if let Some(resp) = require_unlocked(g.state()) { return (resp, false); }
             match g.get_item(&item_id).await {
-                Ok(draft) => (Response::ItemDraft(draft), false),
+                Ok(draft) => (Response::ItemDraft(Box::new(draft)), false),
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
