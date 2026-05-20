@@ -222,7 +222,10 @@ impl Backend for BitwardenBackend {
         let kdf = prelogin.to_kdf_params().map_err(api_to_core)?;
         bward_log::debug(
             "login",
-            &[bward_log::Field::stage("prelogin"), bward_log::Field::kdf(kdf_kind(&kdf))],
+            &[
+                bward_log::Field::stage("prelogin"),
+                bward_log::Field::kdf(kdf_kind(&kdf)),
+            ],
         );
         let kk = kdf_kind(&kdf);
         let mk = derive_master_key(password, email, &kdf).map_err(crypto_to_core)?;
@@ -237,7 +240,10 @@ impl Backend for BitwardenBackend {
         let api_outcome = self.client.login_password(req).await.map_err(|e| {
             bward_log::audit(
                 bward_log::AuditEvent::LoginAttempt,
-                &[bward_log::Field::outcome(bward_log::Outcome::Error), bward_log::Field::kdf(kk)],
+                &[
+                    bward_log::Field::outcome(bward_log::Outcome::Error),
+                    bward_log::Field::kdf(kk),
+                ],
             );
             api_to_core(e)
         })?;
@@ -245,7 +251,10 @@ impl Backend for BitwardenBackend {
             ApiLoginOutcome::Tokens(tokens) => {
                 bward_log::audit(
                     bward_log::AuditEvent::LoginAttempt,
-                    &[bward_log::Field::outcome(bward_log::Outcome::Ok), bward_log::Field::kdf(kk)],
+                    &[
+                        bward_log::Field::outcome(bward_log::Outcome::Ok),
+                        bward_log::Field::kdf(kk),
+                    ],
                 );
                 let sync = self
                     .client
@@ -263,7 +272,10 @@ impl Backend for BitwardenBackend {
             } => {
                 bward_log::audit(
                     bward_log::AuditEvent::LoginAttempt,
-                    &[bward_log::Field::outcome(bward_log::Outcome::Denied), bward_log::Field::kdf(kk)],
+                    &[
+                        bward_log::Field::outcome(bward_log::Outcome::Denied),
+                        bward_log::Field::kdf(kk),
+                    ],
                 );
                 let methods: Vec<CoreMfaMethod> =
                     providers.iter().filter_map(api_mfa_to_core).collect();
@@ -315,14 +327,20 @@ impl Backend for BitwardenBackend {
             Ok(t) => {
                 bward_log::audit(
                     bward_log::AuditEvent::LoginAttempt,
-                    &[bward_log::Field::outcome(bward_log::Outcome::Ok), bward_log::Field::kdf(kdf_kind(&kdf))],
+                    &[
+                        bward_log::Field::outcome(bward_log::Outcome::Ok),
+                        bward_log::Field::kdf(kdf_kind(&kdf)),
+                    ],
                 );
                 t
             }
             Err(ApiError::Mfa(_)) => {
                 bward_log::audit(
                     bward_log::AuditEvent::LoginAttempt,
-                    &[bward_log::Field::outcome(bward_log::Outcome::Error), bward_log::Field::kdf(kdf_kind(&kdf))],
+                    &[
+                        bward_log::Field::outcome(bward_log::Outcome::Error),
+                        bward_log::Field::kdf(kdf_kind(&kdf)),
+                    ],
                 );
                 // Stay in AwaitingMfa — TUI shows "wrong code, try again".
                 return Err(CoreError::BadMfa);
@@ -341,7 +359,10 @@ impl Backend for BitwardenBackend {
 
     async fn unlock(&mut self, password: &str) -> CoreResult<()> {
         let session = load_session(&self.paths.session, password).map_err(|_| {
-            bward_log::audit(bward_log::AuditEvent::Unlock, &[bward_log::Field::outcome(bward_log::Outcome::Denied)]);
+            bward_log::audit(
+                bward_log::AuditEvent::Unlock,
+                &[bward_log::Field::outcome(bward_log::Outcome::Denied)],
+            );
             CoreError::BadPassword
         })?;
         self.client = ApiClient::new(&session.server_url, session.device_identifier.clone())
@@ -353,7 +374,10 @@ impl Backend for BitwardenBackend {
         let mk =
             derive_master_key(password, &session.email, &session.kdf).map_err(crypto_to_core)?;
         let sync = load_vault(&self.paths.vault, password).map_err(|_| {
-            bward_log::audit(bward_log::AuditEvent::Unlock, &[bward_log::Field::outcome(bward_log::Outcome::Denied)]);
+            bward_log::audit(
+                bward_log::AuditEvent::Unlock,
+                &[bward_log::Field::outcome(bward_log::Outcome::Denied)],
+            );
             CoreError::BadPassword
         })?;
 
@@ -399,7 +423,10 @@ impl Backend for BitwardenBackend {
             organizations,
             kdf: session.kdf,
         };
-        bward_log::audit(bward_log::AuditEvent::Unlock, &[bward_log::Field::outcome(bward_log::Outcome::Ok)]);
+        bward_log::audit(
+            bward_log::AuditEvent::Unlock,
+            &[bward_log::Field::outcome(bward_log::Outcome::Ok)],
+        );
         Ok(())
     }
 
@@ -407,7 +434,10 @@ impl Backend for BitwardenBackend {
         if let State::Unlocked { kdf, .. } = std::mem::replace(&mut self.state, State::LoggedOut) {
             self.state = State::Locked { kdf };
         }
-        bward_log::audit(bward_log::AuditEvent::Lock, &[bward_log::Field::outcome(bward_log::Outcome::Ok)]);
+        bward_log::audit(
+            bward_log::AuditEvent::Lock,
+            &[bward_log::Field::outcome(bward_log::Outcome::Ok)],
+        );
     }
 
     async fn forget(&mut self) -> CoreResult<()> {
@@ -415,7 +445,10 @@ impl Backend for BitwardenBackend {
         let _ = std::fs::remove_file(&self.paths.session);
         let _ = std::fs::remove_file(&self.paths.vault);
         self.state = State::LoggedOut;
-        bward_log::audit(bward_log::AuditEvent::Logout, &[bward_log::Field::outcome(bward_log::Outcome::Ok)]);
+        bward_log::audit(
+            bward_log::AuditEvent::Logout,
+            &[bward_log::Field::outcome(bward_log::Outcome::Ok)],
+        );
         Ok(())
     }
 
@@ -466,7 +499,10 @@ impl Backend for BitwardenBackend {
         *organizations = new_orgs;
         bward_log::audit(
             bward_log::AuditEvent::Sync,
-            &[bward_log::Field::outcome(bward_log::Outcome::Ok), bward_log::Field::item_count(cipher_count)],
+            &[
+                bward_log::Field::outcome(bward_log::Outcome::Ok),
+                bward_log::Field::item_count(cipher_count),
+            ],
         );
 
         // NOTE: vault.enc is NOT re-saved here. Doing so would require holding
@@ -556,7 +592,10 @@ impl Backend for BitwardenBackend {
         }
         bward_log::audit(
             bward_log::AuditEvent::VaultMutation,
-            &[bward_log::Field::mutation_kind(bward_log::MutationKind::Create), bward_log::Field::outcome(bward_log::Outcome::Ok)],
+            &[
+                bward_log::Field::mutation_kind(bward_log::MutationKind::Create),
+                bward_log::Field::outcome(bward_log::Outcome::Ok),
+            ],
         );
         self.resync_tolerant().await;
         Ok(())
@@ -595,7 +634,10 @@ impl Backend for BitwardenBackend {
         }
         bward_log::audit(
             bward_log::AuditEvent::VaultMutation,
-            &[bward_log::Field::mutation_kind(bward_log::MutationKind::Update), bward_log::Field::outcome(bward_log::Outcome::Ok)],
+            &[
+                bward_log::Field::mutation_kind(bward_log::MutationKind::Update),
+                bward_log::Field::outcome(bward_log::Outcome::Ok),
+            ],
         );
         self.resync_tolerant().await;
         Ok(())
@@ -617,7 +659,10 @@ impl Backend for BitwardenBackend {
         }
         bward_log::audit(
             bward_log::AuditEvent::VaultMutation,
-            &[bward_log::Field::mutation_kind(bward_log::MutationKind::SoftDelete), bward_log::Field::outcome(bward_log::Outcome::Ok)],
+            &[
+                bward_log::Field::mutation_kind(bward_log::MutationKind::SoftDelete),
+                bward_log::Field::outcome(bward_log::Outcome::Ok),
+            ],
         );
         self.resync_tolerant().await;
         Ok(())
@@ -639,7 +684,10 @@ impl Backend for BitwardenBackend {
         }
         bward_log::audit(
             bward_log::AuditEvent::VaultMutation,
-            &[bward_log::Field::mutation_kind(bward_log::MutationKind::Restore), bward_log::Field::outcome(bward_log::Outcome::Ok)],
+            &[
+                bward_log::Field::mutation_kind(bward_log::MutationKind::Restore),
+                bward_log::Field::outcome(bward_log::Outcome::Ok),
+            ],
         );
         self.resync_tolerant().await;
         Ok(())
@@ -661,7 +709,10 @@ impl Backend for BitwardenBackend {
         }
         bward_log::audit(
             bward_log::AuditEvent::VaultMutation,
-            &[bward_log::Field::mutation_kind(bward_log::MutationKind::Delete), bward_log::Field::outcome(bward_log::Outcome::Ok)],
+            &[
+                bward_log::Field::mutation_kind(bward_log::MutationKind::Delete),
+                bward_log::Field::outcome(bward_log::Outcome::Ok),
+            ],
         );
         self.resync_tolerant().await;
         Ok(())

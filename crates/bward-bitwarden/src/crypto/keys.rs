@@ -140,7 +140,10 @@ mod redaction_tests {
     fn stretched_key_debug_is_redacted() {
         let k = StretchedKey::new(EncKey::from_bytes([1u8; 32]), MacKey::from_bytes([2u8; 32]));
         let s = format!("{k:?}");
-        assert!(!s.contains('1') && !s.contains('2'), "debug leaked key bytes: {s}");
+        assert!(
+            !s.contains('1') && !s.contains('2'),
+            "debug leaked key bytes: {s}"
+        );
         assert!(s.contains("***") || s.contains("redacted"));
     }
 

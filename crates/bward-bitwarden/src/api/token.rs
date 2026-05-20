@@ -65,7 +65,10 @@ impl std::fmt::Debug for AuthTokens {
             .field("access_token", &"***")
             .field("refresh_token", &"***")
             .field("expires_at_unix", &self.expires_at_unix)
-            .field("trust_device_token", &self.trust_device_token.as_ref().map(|_| "***"))
+            .field(
+                "trust_device_token",
+                &self.trust_device_token.as_ref().map(|_| "***"),
+            )
             .finish()
     }
 }
