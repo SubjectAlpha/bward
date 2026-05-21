@@ -15,7 +15,7 @@ members = [
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 
 # Speed up dev-build crypto. The KDFs (Argon2id, PBKDF2 600k) are intentionally
 # CPU-heavy; unoptimized they make a `cargo run` unlock take ~9s vs ~0.3s in
