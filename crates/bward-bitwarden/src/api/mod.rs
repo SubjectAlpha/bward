@@ -13,7 +13,10 @@ pub use token::{AuthTokens, LoginOutcome, MfaProvider, MfaRequest, PasswordLogin
 
 use std::time::Duration;
 
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+
 const USER_AGENT: &str = concat!("bward/", env!("CARGO_PKG_VERSION"));
+const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Async HTTP client wrapping Bitwarden's REST endpoints.
 #[derive(Debug)]
@@ -61,8 +64,28 @@ impl ApiClient {
             return Err(ApiError::BadServerUrl("not a base URL".into()));
         }
         let (api_base, identity_base) = derive_bases(&server_url);
+        // Bitwarden's /accounts/prelogin returns the account's REAL KDF settings
+        // only to requests that identify a client (name + non-empty version);
+        // without these headers it returns a generic anti-enumeration default
+        // (e.g. 600000 iterations). Deriving with the wrong iteration count
+        // yields the wrong master key, so a correct password is rejected as
+        // "invalid master password". These headers are required for login to work.
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            HeaderName::from_static("bitwarden-client-name"),
+            HeaderValue::from_static("cli"),
+        );
+        headers.insert(
+            HeaderName::from_static("bitwarden-client-version"),
+            HeaderValue::from_static(CLIENT_VERSION),
+        );
+        headers.insert(
+            HeaderName::from_static("device-type"),
+            HeaderValue::from_static("8"), // Linux desktop; matches the token form's deviceType
+        );
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .default_headers(headers)
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()
