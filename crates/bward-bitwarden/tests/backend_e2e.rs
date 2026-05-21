@@ -79,10 +79,10 @@ async fn login_then_mfa_then_sync_against_wiremock() {
 
     // Sync: minimal response with unparseable Profile.Key.
     let sync_body = json!({
-        "Profile": {
-            "Id": "u", "Email": "me@example.com",
-            "Key": "2.unparseable",
-            "SecurityStamp": "s"
+        "profile": {
+            "id": "u", "email": "me@example.com",
+            "key": "2.unparseable",
+            "securityStamp": "s"
         }
     });
     Mock::given(method("GET"))

@@ -47,10 +47,10 @@ impl Serialize for CipherType {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Cipher {
     pub id: String,
-    #[serde(rename = "Type")]
+    #[serde(rename = "type")]
     pub kind: CipherType,
     pub name: String,
     #[serde(default)]
@@ -98,7 +98,7 @@ pub struct Cipher {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct LoginItem {
     #[serde(default)]
     pub username: Option<String>,
@@ -117,25 +117,25 @@ pub struct LoginItem {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct LoginUri {
     #[serde(default)]
     pub uri: Option<String>,
-    #[serde(default, rename = "Match")]
+    #[serde(default, rename = "match")]
     pub match_kind: Option<u8>,
     #[serde(default)]
     pub uri_checksum: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct SecureNoteItem {
-    #[serde(default, rename = "Type")]
+    #[serde(default, rename = "type")]
     pub kind: u8,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct CardItem {
     #[serde(default)]
     pub cardholder_name: Option<String>,
@@ -152,7 +152,7 @@ pub struct CardItem {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct IdentityItem {
     #[serde(default)]
     pub title: Option<String>,
@@ -193,9 +193,9 @@ pub struct IdentityItem {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct CipherField {
-    #[serde(default, rename = "Type")]
+    #[serde(default, rename = "type")]
     pub kind: u8,
     #[serde(default)]
     pub name: Option<String>,
@@ -206,7 +206,7 @@ pub struct CipherField {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct PasswordHistory {
     #[serde(default)]
     pub last_used_date: String,
@@ -215,7 +215,7 @@ pub struct PasswordHistory {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Attachment {
     pub id: String,
     #[serde(default)]
@@ -231,7 +231,7 @@ pub struct Attachment {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Fido2Credential {
     pub credential_id: String,
     pub key_type: String,
@@ -278,8 +278,8 @@ mod tests {
     #[test]
     fn login_cipher_with_password() {
         let json = r#"{
-            "Id":"c1","Type":1,"Name":"2.name",
-            "Login":{"Username":"2.user","Password":"2.pass","Uris":[]}
+            "id":"c1","type":1,"name":"2.name",
+            "login":{"username":"2.user","password":"2.pass","uris":[]}
         }"#;
         let c: Cipher = serde_json::from_str(json).unwrap();
         assert_eq!(c.kind, CipherType::Login);
@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn note_cipher_minimal() {
-        let json = r#"{"Id":"c2","Type":2,"Name":"2.note","SecureNote":{"Type":0}}"#;
+        let json = r#"{"id":"c2","type":2,"name":"2.note","secureNote":{"type":0}}"#;
         let c: Cipher = serde_json::from_str(json).unwrap();
         assert_eq!(c.kind, CipherType::SecureNote);
         assert_eq!(c.secure_note.unwrap().kind, 0);
@@ -299,8 +299,8 @@ mod tests {
     #[test]
     fn card_cipher() {
         let json = r#"{
-            "Id":"c3","Type":3,"Name":"2.card",
-            "Card":{"Number":"2.num","Code":"2.cvv","CardholderName":"2.name"}
+            "id":"c3","type":3,"name":"2.card",
+            "card":{"number":"2.num","code":"2.cvv","cardholderName":"2.name"}
         }"#;
         let c: Cipher = serde_json::from_str(json).unwrap();
         let card = c.card.unwrap();
@@ -311,8 +311,8 @@ mod tests {
     #[test]
     fn identity_cipher() {
         let json = r#"{
-            "Id":"c4","Type":4,"Name":"2.id",
-            "Identity":{"FirstName":"2.first","Email":"2.email"}
+            "id":"c4","type":4,"name":"2.id",
+            "identity":{"firstName":"2.first","email":"2.email"}
         }"#;
         let c: Cipher = serde_json::from_str(json).unwrap();
         let id = c.identity.unwrap();
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn login_uri_match_kind() {
-        let json = r#"{"Uri":"2.url","Match":3}"#;
+        let json = r#"{"uri":"2.url","match":3}"#;
         let u: LoginUri = serde_json::from_str(json).unwrap();
         assert_eq!(u.match_kind, Some(3));
     }

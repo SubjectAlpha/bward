@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Folder {
     pub id: String,
     pub name: String,
@@ -12,7 +12,7 @@ pub struct Folder {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Collection {
     pub id: String,
     pub organization_id: String,
@@ -33,7 +33,7 @@ mod tests {
 
     #[test]
     fn folder_deserializes() {
-        let json = r#"{"Id":"f1","Name":"2.encname","RevisionDate":"2026-01-01T00:00:00Z"}"#;
+        let json = r#"{"id":"f1","name":"2.encname","revisionDate":"2026-01-01T00:00:00Z"}"#;
         let f: Folder = serde_json::from_str(json).unwrap();
         assert_eq!(f.id, "f1");
         assert_eq!(f.name, "2.encname");
@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn collection_deserializes_with_minimal_fields() {
-        let json = r#"{"Id":"c1","OrganizationId":"o1","Name":"2.coll"}"#;
+        let json = r#"{"id":"c1","organizationId":"o1","name":"2.coll"}"#;
         let c: Collection = serde_json::from_str(json).unwrap();
         assert_eq!(c.id, "c1");
         assert!(!c.read_only);

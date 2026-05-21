@@ -32,12 +32,12 @@ fn login_request() -> CipherRequest {
 
 fn cipher_response_json() -> serde_json::Value {
     json!({
-        "Id": "new-cipher-id",
-        "Type": 1,
-        "Name": "2.encname",
-        "Login": { "Username": "2.encuser", "Password": "2.encpass", "Uris": [] },
-        "RevisionDate": "2026-05-19T00:00:00Z",
-        "CreationDate": "2026-05-19T00:00:00Z"
+        "id": "new-cipher-id",
+        "type": 1,
+        "name": "2.encname",
+        "login": { "username": "2.encuser", "password": "2.encpass", "uris": [] },
+        "revisionDate": "2026-05-19T00:00:00Z",
+        "creationDate": "2026-05-19T00:00:00Z"
     })
 }
 

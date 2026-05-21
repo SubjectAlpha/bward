@@ -1,91 +1,91 @@
 {
-  "Profile": {
-    "Id": "user-1",
-    "Email": "me@example.com",
-    "Key": "2.userKey.iv|ct|mac",
-    "PrivateKey": "2.userPrivKey.iv|ct|mac",
-    "SecurityStamp": "stamp-1",
-    "Organizations": [
+  "profile": {
+    "id": "user-1",
+    "email": "me@example.com",
+    "key": "2.userKey.iv|ct|mac",
+    "privateKey": "2.userPrivKey.iv|ct|mac",
+    "securityStamp": "stamp-1",
+    "organizations": [
       {
-        "Id": "org-1",
-        "Name": "Acme Org",
-        "Key": "4.wrappedOrgKey",
-        "Enabled": true,
-        "Status": 2,
-        "Type": 0
+        "id": "org-1",
+        "name": "Acme Org",
+        "key": "4.wrappedOrgKey",
+        "enabled": true,
+        "status": 2,
+        "type": 0
       }
     ],
-    "TwoFactorEnabled": true,
-    "EmailVerified": true
+    "twoFactorEnabled": true,
+    "emailVerified": true
   },
-  "Folders": [
-    { "Id": "f-1", "Name": "2.encname.personal", "RevisionDate": "2026-05-01T00:00:00Z" }
+  "folders": [
+    { "id": "f-1", "name": "2.encname.personal", "revisionDate": "2026-05-01T00:00:00Z" }
   ],
-  "Collections": [
-    { "Id": "coll-1", "OrganizationId": "org-1", "Name": "2.encname.shared" }
+  "collections": [
+    { "id": "coll-1", "organizationId": "org-1", "name": "2.encname.shared" }
   ],
-  "Ciphers": [
+  "ciphers": [
     {
-      "Id": "cipher-1",
-      "Type": 1,
-      "Name": "2.encname.google",
-      "FolderId": "f-1",
-      "Login": {
-        "Username": "2.encuser",
-        "Password": "2.encpw",
-        "Totp": "2.enctotp",
-        "Uris": [{ "Uri": "2.encuri", "Match": 0 }]
+      "id": "cipher-1",
+      "type": 1,
+      "name": "2.encname.google",
+      "folderId": "f-1",
+      "login": {
+        "username": "2.encuser",
+        "password": "2.encpw",
+        "totp": "2.enctotp",
+        "uris": [{ "uri": "2.encuri", "match": 0 }]
       },
-      "Favorite": false,
-      "RevisionDate": "2026-05-01T00:00:00Z",
-      "CreationDate": "2026-04-01T00:00:00Z"
+      "favorite": false,
+      "revisionDate": "2026-05-01T00:00:00Z",
+      "creationDate": "2026-04-01T00:00:00Z"
     },
     {
-      "Id": "cipher-2",
-      "Type": 2,
-      "Name": "2.encname.note",
-      "SecureNote": { "Type": 0 },
-      "Notes": "2.encbody"
+      "id": "cipher-2",
+      "type": 2,
+      "name": "2.encname.note",
+      "secureNote": { "type": 0 },
+      "notes": "2.encbody"
     },
     {
-      "Id": "cipher-3",
-      "Type": 3,
-      "Name": "2.encname.card",
-      "Card": {
-        "CardholderName": "2.encname.holder",
-        "Number": "2.encnum",
-        "Code": "2.enccvv",
-        "ExpMonth": "2.encmo",
-        "ExpYear": "2.encyr"
+      "id": "cipher-3",
+      "type": 3,
+      "name": "2.encname.card",
+      "card": {
+        "cardholderName": "2.encname.holder",
+        "number": "2.encnum",
+        "code": "2.enccvv",
+        "expMonth": "2.encmo",
+        "expYear": "2.encyr"
       }
     },
     {
-      "Id": "cipher-4",
-      "Type": 4,
-      "Name": "2.encname.id",
-      "Identity": {
-        "FirstName": "2.encfirst",
-        "LastName": "2.enclast",
-        "Email": "2.encemail"
+      "id": "cipher-4",
+      "type": 4,
+      "name": "2.encname.id",
+      "identity": {
+        "firstName": "2.encfirst",
+        "lastName": "2.enclast",
+        "email": "2.encemail"
       }
     }
   ],
-  "Domains": {
-    "GlobalEquivalentDomains": [
-      { "Type": 1, "Domains": ["google.com", "gmail.com"], "Excluded": false }
+  "domains": {
+    "globalEquivalentDomains": [
+      { "type": 1, "domains": ["google.com", "gmail.com"], "excluded": false }
     ]
   },
-  "Policies": [],
-  "Sends": [
+  "policies": [],
+  "sends": [
     {
-      "Id": "send-1",
-      "AccessId": "access-1",
-      "Type": 0,
-      "Name": "2.encname.send",
-      "Key": "2.encsendkey",
-      "Text": { "Text": "2.encsendtext", "Hidden": false },
-      "Disabled": false,
-      "HideEmail": false
+      "id": "send-1",
+      "accessId": "access-1",
+      "type": 0,
+      "name": "2.encname.send",
+      "key": "2.encsendkey",
+      "text": { "text": "2.encsendtext", "hidden": false },
+      "disabled": false,
+      "hideEmail": false
     }
   ]
 }

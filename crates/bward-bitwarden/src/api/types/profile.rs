@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Profile {
     pub id: String,
     pub email: String,
@@ -34,7 +34,7 @@ pub struct Profile {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct OrganizationProfile {
     pub id: String,
     pub name: String,
@@ -43,7 +43,7 @@ pub struct OrganizationProfile {
     pub enabled: bool,
     #[serde(default)]
     pub status: u8,
-    #[serde(default, rename = "Type")]
+    #[serde(default, rename = "type")]
     pub kind: u8,
     #[serde(default)]
     pub seats: Option<u32>,
@@ -57,7 +57,7 @@ pub struct OrganizationProfile {
     pub use_events: bool,
     #[serde(default)]
     pub use_totp: bool,
-    #[serde(default, rename = "Use2fa")]
+    #[serde(default, rename = "use2fa")]
     pub use_2fa: bool,
     #[serde(default)]
     pub use_api: bool,
@@ -94,12 +94,12 @@ pub struct OrganizationProfile {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct ProviderProfile {
     pub id: String,
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default, rename = "Type")]
+    #[serde(default, rename = "type")]
     pub kind: u8,
     #[serde(default)]
     pub user_id: Option<String>,
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn profile_deserializes_minimal_fields() {
         let json = r#"{
-            "Id":"abc","Email":"me@x","Key":"2.xxx","SecurityStamp":"stamp"
+            "id":"abc","email":"me@x","key":"2.xxx","securityStamp":"stamp"
         }"#;
         let p: Profile = serde_json::from_str(json).unwrap();
         assert_eq!(p.id, "abc");
@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn organization_profile_deserializes() {
         let json = r#"{
-            "Id":"org1","Name":"Acme","Key":"4.xxx","Enabled":true,"Status":1,"Type":2
+            "id":"org1","name":"Acme","key":"4.xxx","enabled":true,"status":1,"type":2
         }"#;
         let o: OrganizationProfile = serde_json::from_str(json).unwrap();
         assert_eq!(o.id, "org1");

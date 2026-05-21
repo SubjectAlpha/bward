@@ -8,7 +8,7 @@ use crate::api::types::misc::{Domains, Policy, Send};
 use crate::api::types::profile::Profile;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct SyncResponse {
     pub profile: Profile,
     #[serde(default)]
@@ -32,7 +32,7 @@ mod tests {
     #[test]
     fn sync_response_with_just_profile() {
         let json = r#"{
-            "Profile":{"Id":"u1","Email":"me@x","Key":"2.key","SecurityStamp":"s"}
+            "profile":{"id":"u1","email":"me@x","key":"2.key","securityStamp":"s"}
         }"#;
         let r: SyncResponse = serde_json::from_str(json).unwrap();
         assert_eq!(r.profile.email, "me@x");

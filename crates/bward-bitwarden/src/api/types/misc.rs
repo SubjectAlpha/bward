@@ -3,11 +3,11 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Send {
     pub id: String,
     pub access_id: String,
-    #[serde(default, rename = "Type")]
+    #[serde(default, rename = "type")]
     pub kind: u8,
     pub name: String,
     #[serde(default)]
@@ -36,7 +36,7 @@ pub struct Send {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct SendText {
     #[serde(default)]
     pub text: Option<String>,
@@ -45,7 +45,7 @@ pub struct SendText {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct SendFile {
     #[serde(default)]
     pub id: Option<String>,
@@ -57,7 +57,7 @@ pub struct SendFile {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Domains {
     #[serde(default)]
     pub equivalent_domains: Option<Vec<Vec<String>>>,
@@ -66,9 +66,9 @@ pub struct Domains {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct GlobalEquivalentDomain {
-    #[serde(default, rename = "Type")]
+    #[serde(default, rename = "type")]
     pub kind: u8,
     #[serde(default)]
     pub domains: Vec<String>,
@@ -77,11 +77,11 @@ pub struct GlobalEquivalentDomain {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Policy {
     pub id: String,
     pub organization_id: String,
-    #[serde(rename = "Type")]
+    #[serde(rename = "type")]
     pub kind: u8,
     #[serde(default)]
     pub data: Option<serde_json::Value>,
@@ -96,8 +96,8 @@ mod tests {
     #[test]
     fn send_text_minimal() {
         let json = r#"{
-            "Id":"s1","AccessId":"a1","Type":0,"Name":"2.name","Key":"2.key",
-            "Text":{"Text":"2.body","Hidden":false}
+            "id":"s1","accessId":"a1","type":0,"name":"2.name","key":"2.key",
+            "text":{"text":"2.body","hidden":false}
         }"#;
         let s: Send = serde_json::from_str(json).unwrap();
         assert_eq!(s.kind, 0);
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn policy_deserializes() {
-        let json = r#"{"Id":"p1","OrganizationId":"o1","Type":2,"Enabled":true}"#;
+        let json = r#"{"id":"p1","organizationId":"o1","type":2,"enabled":true}"#;
         let p: Policy = serde_json::from_str(json).unwrap();
         assert_eq!(p.kind, 2);
         assert!(p.enabled);
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn global_equivalent_domains_deserializes() {
-        let json = r#"{"Type":1,"Domains":["google.com","gmail.com"],"Excluded":false}"#;
+        let json = r#"{"type":1,"domains":["google.com","gmail.com"],"excluded":false}"#;
         let g: GlobalEquivalentDomain = serde_json::from_str(json).unwrap();
         assert_eq!(g.domains.len(), 2);
     }
