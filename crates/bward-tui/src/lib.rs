@@ -14,7 +14,7 @@ use anyhow::Result;
 use bward_clipboard::{Clipboard, Targets};
 use bward_ipc::{Field, Request, Response, read_message, write_message};
 use crossterm::ExecutableCommand;
-use crossterm::event::{Event, EventStream};
+use crossterm::event::{Event, EventStream, KeyEventKind};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -232,6 +232,13 @@ async fn drive<B: Backend>(
                 let Some(event) = event else { break };
                 let event = event?;
                 let Event::Key(key) = event else { continue };
+                // Only act on key presses (and auto-repeat). Terminals with the
+                // enhanced/kitty keyboard protocol also emit Release events; acting
+                // on those double-types every character — silently corrupting the
+                // (masked) master password so the server rejects a correct password.
+                if key.kind == KeyEventKind::Release {
+                    continue;
+                }
 
                 let next = match &mut screen {
                     Screen::Setup(s)      => handle_setup(s, key, ui).await,
