@@ -88,6 +88,20 @@ impl MainState {
         }
     }
 
+    /// Number of items a Page Up/Down jump moves.
+    pub const PAGE: usize = 10;
+
+    pub fn page_up(&mut self) {
+        self.list_selected = self.list_selected.saturating_sub(Self::PAGE);
+    }
+
+    pub fn page_down(&mut self) {
+        let n = self.filtered().len();
+        if n > 0 {
+            self.list_selected = (self.list_selected + Self::PAGE).min(n - 1);
+        }
+    }
+
     pub fn clear_expired_toast(&mut self) {
         if let Some(t) = &self.toast {
             if t.is_expired() {
@@ -234,6 +248,25 @@ mod tests {
         s.move_down();
         s.move_down();
         assert_eq!(s.list_selected, 1);
+    }
+
+    #[test]
+    fn page_down_then_up_jumps_and_clamps() {
+        let items: Vec<_> = (0..25)
+            .map(|i| fake(&i.to_string(), &format!("item{i:02}"), None))
+            .collect();
+        let mut s = MainState::new(items, TreeWidget::from_data(&[], &[]));
+        s.page_down();
+        assert_eq!(s.list_selected, MainState::PAGE); // 10
+        s.page_down();
+        assert_eq!(s.list_selected, 2 * MainState::PAGE); // 20
+        s.page_down();
+        assert_eq!(s.list_selected, 24); // clamped to last (25 items)
+        s.page_up();
+        assert_eq!(s.list_selected, 24 - MainState::PAGE); // 14
+        s.page_up();
+        s.page_up();
+        assert_eq!(s.list_selected, 0); // saturates at 0
     }
 
     fn fake_del(id: &str, name: &str, deleted: bool) -> VaultItemSummary {

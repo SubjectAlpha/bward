@@ -9,6 +9,9 @@ use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState};
 
+/// Rows a Page Up/Down jump moves in the tree.
+const PAGE: usize = 10;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeKind {
     All,
@@ -169,6 +172,19 @@ impl TreeWidget {
             KeyCode::Char('k') | KeyCode::Up => {
                 if self.selected > 0 {
                     self.selected -= 1;
+                    return TreeAction::SelectionChanged;
+                }
+            }
+            KeyCode::PageDown => {
+                let last = visible.len() - 1;
+                if self.selected < last {
+                    self.selected = (self.selected + PAGE).min(last);
+                    return TreeAction::SelectionChanged;
+                }
+            }
+            KeyCode::PageUp => {
+                if self.selected > 0 {
+                    self.selected = self.selected.saturating_sub(PAGE);
                     return TreeAction::SelectionChanged;
                 }
             }

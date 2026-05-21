@@ -538,6 +538,16 @@ async fn handle_main<B: Backend>(
             state.detail = DetailState::default();
             Ok(Transition::Stay)
         }
+        PageDown => {
+            state.page_down();
+            state.detail = DetailState::default();
+            Ok(Transition::Stay)
+        }
+        PageUp => {
+            state.page_up();
+            state.detail = DetailState::default();
+            Ok(Transition::Stay)
+        }
         Char(' ') => {
             state.detail.revealed = !state.detail.revealed;
             if state.detail.revealed {
