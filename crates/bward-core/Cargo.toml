@@ -11,10 +11,10 @@ mock = []
 
 [dependencies]
 async-trait = { workspace = true }
-directories = "5"
+directories = "6"
 serde       = { workspace = true }
 thiserror   = { workspace = true }
-toml        = "0.8"
+toml        = "1"
 uuid        = { workspace = true }
 
 [dev-dependencies]

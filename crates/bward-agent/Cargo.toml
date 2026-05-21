@@ -22,8 +22,6 @@ bward-bitwarden  = { workspace = true }
 anyhow     = { workspace = true }
 clap       = { workspace = true }
 ksni       = { version = "0.3", features = ["tokio"], optional = true }
-nix        = { workspace = true }
-serde_json = { workspace = true }
 tokio      = { workspace = true }
 tracing    = { workspace = true }
 bward-log  = { workspace = true }

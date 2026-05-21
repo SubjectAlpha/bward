@@ -11,7 +11,7 @@
 use aes::Aes256;
 use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use hmac::{Hmac, KeyInit, Mac};
-use rand::RngCore;
+use rand::Rng;
 use sha2::Sha256;
 
 use crate::crypto::error::CryptoError;
@@ -72,7 +72,7 @@ pub fn aes_cbc_hmac_encrypt(
     plaintext: &[u8],
 ) -> Result<EncryptedBlob, CryptoError> {
     let mut iv = [0u8; 16];
-    rand::rngs::OsRng.fill_bytes(&mut iv);
+    rand::rng().fill_bytes(&mut iv);
 
     let cipher = Aes256CbcEnc::new_from_slices(enc_key.as_bytes(), &iv)
         .map_err(|e| CryptoError::Kdf(format!("aes init: {e}")))?;

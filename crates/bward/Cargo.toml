@@ -14,11 +14,9 @@ bward-core       = { workspace = true, features = ["mock"] }
 bward-agent      = { workspace = true }
 bward-bitwarden  = { workspace = true }
 bward-clipboard = { workspace = true }
-bward-ipc       = { workspace = true }
 bward-tui       = { workspace = true }
 anyhow          = { workspace = true }
 clap            = { workspace = true }
-nix             = { workspace = true }
 tokio           = { workspace = true }
 bward-log       = { workspace = true }
 uuid            = { workspace = true }

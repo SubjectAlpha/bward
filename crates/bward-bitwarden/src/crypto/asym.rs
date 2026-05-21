@@ -43,7 +43,8 @@ pub fn unwrap_org_key(wrapped: &EncString, private_key_der: &[u8]) -> Result<Org
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand::rngs::OsRng;
+    // rand_core 0.6 OsRng: matches the rand_core rsa 0.9 is built against.
+    use rand_core::OsRng;
     use rsa::RsaPublicKey;
     use rsa::pkcs8::EncodePrivateKey;
 
