@@ -1,5 +1,18 @@
 //! Wire types for the Bitwarden API.
 
+use serde::Deserialize as _;
+
+/// Deserialize a possibly-`null` value as `T::default()`. Bitwarden sometimes
+/// sends `null` for empty arrays where the schema implies a sequence; plain
+/// `#[serde(default)]` only covers a *missing* field, not a present `null`.
+pub(crate) fn null_as_default<'de, D, T>(de: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(de)?.unwrap_or_default())
+}
+
 pub mod cipher;
 pub mod cipher_request;
 pub mod folder;

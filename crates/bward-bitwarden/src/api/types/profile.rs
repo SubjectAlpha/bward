@@ -11,11 +11,11 @@ pub struct Profile {
     #[serde(default)]
     pub private_key: Option<String>,
     pub security_stamp: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub organizations: Vec<OrganizationProfile>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub providers: Vec<ProviderProfile>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub provider_organizations: Vec<OrganizationProfile>,
     #[serde(default)]
     pub master_password_hint: Option<String>,

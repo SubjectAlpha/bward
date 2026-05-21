@@ -61,7 +61,7 @@ pub struct SendFile {
 pub struct Domains {
     #[serde(default)]
     pub equivalent_domains: Option<Vec<Vec<String>>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub global_equivalent_domains: Vec<GlobalEquivalentDomain>,
 }
 
@@ -70,7 +70,7 @@ pub struct Domains {
 pub struct GlobalEquivalentDomain {
     #[serde(default, rename = "type")]
     pub kind: u8,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub domains: Vec<String>,
     #[serde(default)]
     pub excluded: bool,

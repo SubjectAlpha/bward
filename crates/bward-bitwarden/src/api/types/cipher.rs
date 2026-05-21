@@ -67,9 +67,9 @@ pub struct Cipher {
     pub card: Option<CardItem>,
     #[serde(default)]
     pub identity: Option<IdentityItem>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub fields: Vec<CipherField>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub password_history: Vec<PasswordHistory>,
     #[serde(default)]
     pub favorite: bool,
@@ -89,9 +89,9 @@ pub struct Cipher {
     pub creation_date: String,
     #[serde(default)]
     pub key: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub collection_ids: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub attachments: Vec<Attachment>,
     #[serde(default)]
     pub permissions: Option<serde_json::Value>,
@@ -108,11 +108,11 @@ pub struct LoginItem {
     pub password_revision_date: Option<String>,
     #[serde(default)]
     pub totp: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub uris: Vec<LoginUri>,
     #[serde(default)]
     pub autofill_on_page_load: Option<bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::api::types::null_as_default")]
     pub fido2_credentials: Vec<Fido2Credential>,
 }
 
