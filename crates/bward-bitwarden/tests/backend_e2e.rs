@@ -16,8 +16,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn paths_in(tmp: &TempDir) -> StorePaths {
     StorePaths {
-        vault: tmp.path().join("vault.enc"),
-        session: tmp.path().join("session.enc"),
+        account: tmp.path().join("account.enc"),
     }
 }
 

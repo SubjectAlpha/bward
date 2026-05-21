@@ -1,22 +1,24 @@
-//! Encrypted on-disk persistence for vault + session.
+//! Encrypted on-disk persistence for the account (session + vault).
 
+pub mod account;
 pub mod envelope;
 pub mod session;
 pub mod vault;
 
 use std::path::{Path, PathBuf};
 
-pub use session::{SessionData, load_session, save_session};
-pub use vault::{VaultStoreError, load_vault, save_vault};
+pub use account::{AccountData, load_account, save_account};
+pub use session::SessionData;
+pub use vault::VaultStoreError;
 
 #[derive(Debug, Clone)]
 pub struct StorePaths {
-    pub vault: PathBuf,
-    pub session: PathBuf,
+    /// Single file holding the session + vault, sealed with one Argon2id pass.
+    pub account: PathBuf,
 }
 
 impl StorePaths {
-    /// `$XDG_DATA_HOME/bward/{vault,session}.enc`, fallback `~/.local/share/bward/...`.
+    /// `$XDG_DATA_HOME/bward/account.enc`, fallback `~/.local/share/bward/...`.
     pub fn default_xdg() -> Self {
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -26,8 +28,7 @@ impl StorePaths {
             .unwrap_or_else(|| PathBuf::from("."));
         let dir = base.join("bward");
         Self {
-            vault: dir.join("vault.enc"),
-            session: dir.join("session.enc"),
+            account: dir.join("account.enc"),
         }
     }
 }
@@ -55,4 +56,16 @@ pub(crate) fn set_file_mode_600(path: &Path) -> std::io::Result<()> {
     #[cfg(not(unix))]
     let _ = path;
     Ok(())
+}
+
+/// `.<name>.tmp` sibling path for atomic write-then-rename.
+pub(crate) fn sibling_tempfile(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|s| s.to_os_string())
+        .unwrap_or_else(|| std::ffi::OsString::from("file"));
+    let mut tmp = std::ffi::OsString::from(".");
+    tmp.push(&name);
+    tmp.push(".tmp");
+    path.with_file_name(tmp)
 }

@@ -20,7 +20,7 @@ use crate::crypto::{
     EncKey, EncString, KdfParams, MacKey, MasterKey, OrgKey, StretchedKey, derive_master_key,
     master_password_hash, stretch_master_key,
 };
-use crate::store::{SessionData, StorePaths, load_session, load_vault, save_session, save_vault};
+use crate::store::{SessionData, StorePaths, load_account, save_account};
 
 pub struct BitwardenBackend {
     client: ApiClient,
@@ -82,7 +82,7 @@ impl BitwardenBackend {
     }
 
     pub fn from_cache(paths: StorePaths) -> CoreResult<Self> {
-        if !paths.session.exists() || !paths.vault.exists() {
+        if !paths.account.exists() {
             return Err(CoreError::Backend("incomplete on-disk cache".into()));
         }
         // Placeholder client + identifier — real values filled in on unlock().
@@ -100,7 +100,7 @@ impl BitwardenBackend {
     }
 
     pub fn has_cached_vault(paths: &StorePaths) -> bool {
-        paths.session.exists() && paths.vault.exists()
+        paths.account.exists()
     }
 
     async fn complete_unlock(
@@ -136,8 +136,6 @@ impl BitwardenBackend {
         let summaries: Vec<VaultItemSummary> = items.iter().map(|i| i.summary.clone()).collect();
         drop(items);
 
-        save_vault(&self.paths.vault, password_for_save, &sync)
-            .map_err(|e| CoreError::Backend(format!("save vault: {e}")))?;
         let session = SessionData {
             refresh_token: tokens.refresh_token.clone(),
             trust_device_token: tokens.trust_device_token.clone(),
@@ -146,8 +144,8 @@ impl BitwardenBackend {
             server_url: self.server_url.clone(),
             kdf: kdf.clone(),
         };
-        save_session(&self.paths.session, password_for_save, &session)
-            .map_err(|e| CoreError::Backend(format!("save session: {e}")))?;
+        save_account(&self.paths.account, password_for_save, &session, &sync)
+            .map_err(|e| CoreError::Backend(format!("save account: {e}")))?;
 
         self.state = State::Unlocked {
             user_key,
@@ -182,7 +180,7 @@ impl BitwardenBackend {
                 Ok(access)
             }
             Err(_) => {
-                let _ = std::fs::remove_file(&self.paths.session);
+                let _ = std::fs::remove_file(&self.paths.account);
                 self.state = State::LoggedOut;
                 Err(CoreError::LoggedOut)
             }
@@ -378,13 +376,15 @@ impl Backend for BitwardenBackend {
     }
 
     async fn unlock(&mut self, password: &str) -> CoreResult<()> {
-        let session = load_session(&self.paths.session, password).map_err(|_| {
+        let account = load_account(&self.paths.account, password).map_err(|_| {
             bward_log::audit(
                 bward_log::AuditEvent::Unlock,
                 &[bward_log::Field::outcome(bward_log::Outcome::Denied)],
             );
             CoreError::BadPassword
         })?;
+        let session = account.session;
+        let sync = account.vault;
         self.client = ApiClient::new(&session.server_url, session.device_identifier.clone())
             .map_err(api_to_core)?;
         self.server_url = session.server_url.clone();
@@ -393,13 +393,6 @@ impl Backend for BitwardenBackend {
 
         let mk =
             derive_master_key(password, &session.email, &session.kdf).map_err(crypto_to_core)?;
-        let sync = load_vault(&self.paths.vault, password).map_err(|_| {
-            bward_log::audit(
-                bward_log::AuditEvent::Unlock,
-                &[bward_log::Field::outcome(bward_log::Outcome::Denied)],
-            );
-            CoreError::BadPassword
-        })?;
 
         let stretched = stretch_master_key(&mk);
         let user_key = decrypt_user_key(&sync.profile.key, &stretched)?;
@@ -424,16 +417,16 @@ impl Backend for BitwardenBackend {
         let summaries: Vec<VaultItemSummary> = items.iter().map(|i| i.summary.clone()).collect();
         drop(items);
 
-        // Try to refresh access token. If refresh fails (offline), surface
-        // Unlocked anyway with stale tokens; sync() will retry later.
-        let tokens = match self.client.refresh(&session.refresh_token).await {
-            Ok(t) => t,
-            Err(_) => AuthTokens {
-                access_token: String::new(),
-                refresh_token: session.refresh_token,
-                expires_at_unix: 0,
-                trust_device_token: session.trust_device_token,
-            },
+        // Don't block unlock on a token refresh. We keep the stored refresh
+        // token and leave the access token empty; the first sync() lazily
+        // refreshes on a 401 (see the Unauthorized arm there), so the network
+        // round-trip stays off the unlock critical path and the cached vault
+        // appears immediately.
+        let tokens = AuthTokens {
+            access_token: String::new(),
+            refresh_token: session.refresh_token,
+            expires_at_unix: 0,
+            trust_device_token: session.trust_device_token,
         };
 
         self.state = State::Unlocked {
@@ -464,8 +457,7 @@ impl Backend for BitwardenBackend {
 
     async fn forget(&mut self) -> CoreResult<()> {
         // Best-effort removal — a missing file is fine (already forgotten).
-        let _ = std::fs::remove_file(&self.paths.session);
-        let _ = std::fs::remove_file(&self.paths.vault);
+        let _ = std::fs::remove_file(&self.paths.account);
         self.state = State::LoggedOut;
         bward_log::audit(
             bward_log::AuditEvent::Logout,
@@ -495,7 +487,7 @@ impl Backend for BitwardenBackend {
                 let new_tokens = match self.client.refresh(&tokens.refresh_token).await {
                     Ok(t) => t,
                     Err(_) => {
-                        let _ = std::fs::remove_file(&self.paths.session);
+                        let _ = std::fs::remove_file(&self.paths.account);
                         self.state = State::LoggedOut;
                         return Err(CoreError::LoggedOut);
                     }
