@@ -1,5 +1,5 @@
-//! Animated braille spinner, shown as a subtle one-line indicator while a
-//! request is in flight (not a modal).
+//! Animated braille spinner, shown as a subtle indicator in the top border row
+//! (next to the screen title) while a request is in flight — not a modal.
 
 use ratatui::layout::Rect;
 use ratatui::prelude::Frame;
@@ -15,23 +15,28 @@ pub fn glyph(frame: usize) -> &'static str {
     FRAMES[frame % FRAMES.len()]
 }
 
-/// Draw a single "<spinner> <label>" line on the bottom row of the frame.
+/// Draw "<spinner> <label>" on the top border row, right-aligned next to the
+/// title. Rendered over the screen, so it sits in the title bar.
 pub fn render(f: &mut Frame<'_>, frame: usize, label: &str) {
     let area = f.area();
-    if area.height == 0 || area.width == 0 {
+    if area.height == 0 || area.width < 4 {
         return;
     }
-    let row = Rect {
-        x: area.x,
-        y: area.y + area.height - 1,
-        width: area.width,
+    let line = Line::from(vec![
+        Span::raw(" "),
+        Span::styled(glyph(frame), Style::default().add_modifier(Modifier::BOLD)),
+        Span::raw(format!(" {label} ")),
+    ]);
+    // Clamp to the inner width, leaving the corner cell on the right.
+    let w = (line.width() as u16).min(area.width.saturating_sub(2));
+    let x = area.x + area.width.saturating_sub(w).saturating_sub(1);
+    let rect = Rect {
+        x,
+        y: area.y,
+        width: w,
         height: 1,
     };
-    let line = Line::from(vec![
-        Span::styled(glyph(frame), Style::default().add_modifier(Modifier::BOLD)),
-        Span::raw(format!(" {label}")),
-    ]);
-    f.render_widget(Paragraph::new(line), row);
+    f.render_widget(Paragraph::new(line), rect);
 }
 
 #[cfg(test)]
@@ -46,9 +51,11 @@ mod tests {
     }
 
     #[test]
-    fn render_into_tiny_buffer_does_not_panic() {
+    fn render_into_small_buffer_does_not_panic() {
         use ratatui::{Terminal, backend::TestBackend};
-        let mut term = Terminal::new(TestBackend::new(10, 1)).unwrap();
-        term.draw(|f| render(f, 0, "Logging in…")).unwrap();
+        for w in [3u16, 10, 40] {
+            let mut term = Terminal::new(TestBackend::new(w, 3)).unwrap();
+            term.draw(|f| render(f, 0, "Logging in…")).unwrap();
+        }
     }
 }
