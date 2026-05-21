@@ -51,6 +51,18 @@ impl<B: Backend> Ui<'_, B> {
     /// partially-read frame and desync the length-prefixed IPC stream; pinning
     /// keeps the single in-progress read alive instead.
     async fn request(&mut self, req: &Request, label: &str) -> Result<Response> {
+        // No base screen to keep (used during transitions): blank + indicator.
+        self.request_over(req, label, |_| {}).await
+    }
+
+    /// Like [`request`], but repaints `base` (the current screen) under the
+    /// indicator each tick so the screen stays visible while the request runs.
+    async fn request_over(
+        &mut self,
+        req: &Request,
+        label: &str,
+        base: impl Fn(&mut ratatui::prelude::Frame<'_>),
+    ) -> Result<Response> {
         let stream = &mut *self.stream;
         let terminal = &mut *self.terminal;
         write_message(stream, req).await?;
@@ -63,7 +75,10 @@ impl<B: Backend> Ui<'_, B> {
                 biased;
                 res = &mut read_fut => return Ok(res?),
                 _ = ticker.tick() => {
-                    terminal.draw(|f| widgets::spinner::render(f, frame, label))?;
+                    terminal.draw(|f| {
+                        base(f);
+                        widgets::spinner::render(f, frame, label);
+                    })?;
                     frame = frame.wrapping_add(1);
                 }
             }
@@ -326,12 +341,13 @@ async fn handle_setup<B: Backend>(
         setup::SetupAction::Abort => Ok(Transition::Quit),
         setup::SetupAction::Submit { server, email } => {
             match ui
-                .request(
+                .request_over(
                     &Request::SetupConfig {
                         server,
                         email: email.clone(),
                     },
                     "Saving…",
+                    |f| setup::render(f, state),
                 )
                 .await?
             {
@@ -374,13 +390,14 @@ async fn handle_login<B: Backend>(
         login::LoginAction::ForgetAccount => forget_account(ui).await,
         login::LoginAction::Submit { password } => {
             let resp = ui
-                .request(
+                .request_over(
                     &Request::Login {
                         email: state.email.clone(),
                         server: String::new(),
                         password,
                     },
                     "Logging in…",
+                    |f| login::render(f, state),
                 )
                 .await?;
             match resp {
@@ -415,13 +432,14 @@ async fn handle_mfa<B: Backend>(
             trust_device,
         } => {
             let resp = ui
-                .request(
+                .request_over(
                     &Request::SubmitMfa {
                         code,
                         method,
                         trust_device,
                     },
                     "Verifying…",
+                    |f| mfa::render(f, state),
                 )
                 .await?;
             match resp {
@@ -450,7 +468,9 @@ async fn handle_unlock<B: Backend>(
         unlock::UnlockAction::ForgetAccount => forget_account(ui).await,
         unlock::UnlockAction::Submit { password } => {
             match ui
-                .request(&Request::Unlock { password }, "Unlocking…")
+                .request_over(&Request::Unlock { password }, "Unlocking…", |f| {
+                    unlock::render(f, state)
+                })
                 .await?
             {
                 Response::State(bward_core::BackendState::Unlocked) => {
