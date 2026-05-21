@@ -635,7 +635,7 @@ async fn handle_main<B: Backend>(
             }
             Ok(Transition::Stay)
         }
-        Char('n') => {
+        Char('#') => {
             copy_field(
                 state,
                 ui,
@@ -749,7 +749,7 @@ async fn handle_main<B: Backend>(
             )
             .await
         }
-        Char('a') => Ok(Transition::Goto(Screen::KindPicker(
+        Char('n') => Ok(Transition::Goto(Screen::KindPicker(
             kind_picker::KindPickerState::new(),
         ))),
         Char('E') => {

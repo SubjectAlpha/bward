@@ -85,7 +85,7 @@ pub fn render(f: &mut Frame<'_>, state: &MainState) {
 
     let hint = match state.focus {
         Pane::Tree => "j/k:nav  Space:expand  Tab:next  q:quit",
-        Pane::List => "j/k:nav  /:search  a:add  E:edit  D:del  R:restore  p:pass  t:totp  q:quit",
+        Pane::List => "j/k:nav  /:search  n:new  E:edit  D:del  R:restore  p:pass  t:totp  q:quit",
         Pane::Search => "Esc:clear  Enter:done  type to filter",
     };
     f.render_widget(Paragraph::new(hint), rows[3]);
