@@ -41,7 +41,7 @@ fn render(item: Option<&VaultItemSummary>, state: &DetailState) -> Vec<String> {
     terminal
         .draw(|f| {
             let area = f.area();
-            detail::render(f, area, item, state);
+            detail::render(f, area, item, state, false);
         })
         .unwrap();
     let buf = terminal.backend().buffer().clone();

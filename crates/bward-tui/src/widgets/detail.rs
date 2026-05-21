@@ -1,15 +1,17 @@
-//! Detail pane — renders the selected item's fields by ItemKind.
+//! Detail pane — renders the selected item's copyable fields by ItemKind.
 //!
-//! Secret fields (password, card number, CVV) come from a `cached_secrets`
-//! map populated by the caller via `Request::GetSecret` IPC. Masked when
-//! absent or when `revealed == false`.
+//! When the pane is focused, fields are a selectable list (`j`/`k` to move,
+//! `c` to copy). Secret fields (password, card number, CVV, identity, notes)
+//! come from a `cached_secrets` map populated by the caller via
+//! `Request::GetSecret`; masked when absent or when `revealed == false`.
 
 use std::collections::HashMap;
 
 use bward_core::{ItemKind, VaultItemSummary};
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::prelude::Frame;
-use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::style::{Modifier, Style};
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub enum FieldKey {
@@ -35,6 +37,8 @@ pub struct DetailState {
     pub revealed: bool,
     pub cached_secrets: HashMap<FieldKey, String>,
     pub totp_display: Option<TotpDisplay>,
+    /// Index into [`copyable_fields`] of the highlighted field (Detail pane).
+    pub selected: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -44,7 +48,72 @@ pub struct TotpDisplay {
     pub fetched_at_window: u64, // unix_seconds / 30, used to detect window rollover
 }
 
-pub fn render(f: &mut Frame<'_>, area: Rect, item: Option<&VaultItemSummary>, state: &DetailState) {
+/// Ordered list of copyable fields for `item`, as (label, key). Only fields
+/// that exist on the item and are fetchable are included.
+pub fn copyable_fields(item: &VaultItemSummary) -> Vec<(&'static str, FieldKey)> {
+    match item.kind {
+        ItemKind::Login => {
+            let mut v = Vec::new();
+            if item.username.is_some() {
+                v.push(("Username", FieldKey::Username));
+            }
+            v.push(("Password", FieldKey::Password));
+            if item.has_totp {
+                v.push(("TOTP", FieldKey::Totp));
+            }
+            if item.uri_host.is_some() {
+                v.push(("URI", FieldKey::Uri(0)));
+            }
+            v
+        }
+        ItemKind::Card => vec![
+            ("Number", FieldKey::CardNumber),
+            ("Expiry", FieldKey::CardExpiry),
+            ("CVV", FieldKey::CardCvv),
+        ],
+        ItemKind::Note => vec![("Notes", FieldKey::Notes)],
+        ItemKind::Identity => vec![
+            ("Email", FieldKey::IdentityEmail),
+            ("Phone", FieldKey::IdentityPhone),
+            ("Address", FieldKey::IdentityAddress),
+        ],
+    }
+}
+
+/// Display string for a field: revealed/cached secret, or a masked placeholder.
+fn display_value(key: &FieldKey, item: &VaultItemSummary, state: &DetailState) -> String {
+    let cached = state.cached_secrets.get(key);
+    match key {
+        FieldKey::Username => item.username.clone().unwrap_or_default(),
+        FieldKey::Uri(_) => item.uri_host.clone().unwrap_or_default(),
+        FieldKey::Totp => match &state.totp_display {
+            Some(t) => format!("{}   ⏱ {}s", t.code, t.seconds_remaining),
+            None => "fetching…".into(),
+        },
+        FieldKey::CardNumber => match (cached, state.revealed) {
+            (Some(s), true) => format_card_number(s),
+            (Some(_), false) => "•••• •••• •••• ••••".into(),
+            (None, _) => "•••• •••• •••• ••••".into(),
+        },
+        FieldKey::Password | FieldKey::CardCvv => match (cached, state.revealed) {
+            (Some(s), true) => s.clone(),
+            _ => "••••••••".into(),
+        },
+        // Non-secret-by-reveal fields: show cached value or a placeholder.
+        _ => match cached {
+            Some(s) => s.lines().next().unwrap_or("").to_string(),
+            None => "(c to copy)".into(),
+        },
+    }
+}
+
+pub fn render(
+    f: &mut Frame<'_>,
+    area: Rect,
+    item: Option<&VaultItemSummary>,
+    state: &DetailState,
+    focused: bool,
+) {
     let block = Block::default().borders(Borders::ALL).title("Detail");
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -54,79 +123,29 @@ pub fn render(f: &mut Frame<'_>, area: Rect, item: Option<&VaultItemSummary>, st
         return;
     };
 
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("{}", item.name));
-    lines.push(String::new());
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(0)])
+        .split(inner);
+    f.render_widget(Paragraph::new(format!("{}\n", item.name)), rows[0]);
 
-    match item.kind {
-        ItemKind::Login => {
-            if let Some(u) = &item.username {
-                lines.push(format!("Username : {u}"));
-            }
-            let pw = state.cached_secrets.get(&FieldKey::Password);
-            let pw_display = match (pw, state.revealed) {
-                (Some(s), true) => s.clone(),
-                (Some(_), false) => "••••••••••••     (Space to reveal)".into(),
-                (None, _) => "••••••••••••     (p to copy)".into(),
-            };
-            lines.push(format!("Password : {pw_display}"));
-            if let Some(h) = &item.uri_host {
-                lines.push(format!("URI      : {h}"));
-            }
-            if item.has_totp {
-                let totp = match &state.totp_display {
-                    Some(t) => format!("{}   ⏱ {}s", t.code, t.seconds_remaining),
-                    None => "fetching…".into(),
-                };
-                lines.push(format!("TOTP     : {totp}"));
-            }
-        }
-        ItemKind::Note => {
-            if let Some(body) = state.cached_secrets.get(&FieldKey::Notes) {
-                lines.push(body.clone());
-            } else {
-                lines.push("(press 'y' to copy or wait for fetch)".into());
-            }
-        }
-        ItemKind::Card => {
-            let num = state.cached_secrets.get(&FieldKey::CardNumber);
-            let num_display = match (num, state.revealed) {
-                (Some(s), true) => format_card_number(s),
-                (Some(_), false) => "•••• •••• •••• ••••  (Space to reveal)".into(),
-                (None, _) => "•••• •••• •••• ••••  (n to copy)".into(),
-            };
-            lines.push(format!("Number  : {num_display}"));
-            if let Some(exp) = state.cached_secrets.get(&FieldKey::CardExpiry) {
-                lines.push(format!("Expiry  : {exp}"));
-            }
-            lines.push("CVV     : •••  (c to copy)".into());
-        }
-        ItemKind::Identity => {
-            if let Some(s) = state.cached_secrets.get(&FieldKey::IdentityTitle) {
-                lines.push(format!("Title   : {s}"));
-            }
-            if let Some(s) = state.cached_secrets.get(&FieldKey::IdentityFirstName) {
-                lines.push(format!("First   : {s}"));
-            }
-            if let Some(s) = state.cached_secrets.get(&FieldKey::IdentityLastName) {
-                lines.push(format!("Last    : {s}"));
-            }
-            if let Some(s) = state.cached_secrets.get(&FieldKey::IdentityEmail) {
-                lines.push(format!("Email   : {s}"));
-            }
-            if let Some(s) = state.cached_secrets.get(&FieldKey::IdentityPhone) {
-                lines.push(format!("Phone   : {s}"));
-            }
-            if let Some(s) = state.cached_secrets.get(&FieldKey::IdentityAddress) {
-                for (i, l) in s.lines().enumerate() {
-                    let prefix = if i == 0 { "Address : " } else { "          " };
-                    lines.push(format!("{prefix}{l}"));
-                }
-            }
-        }
+    let fields = copyable_fields(item);
+    let items: Vec<ListItem> = fields
+        .iter()
+        .map(|(label, key)| {
+            ListItem::new(format!("{label:<8}: {}", display_value(key, item, state)))
+        })
+        .collect();
+
+    let list = List::new(items)
+        .highlight_symbol("▸ ")
+        .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    let mut ls = ListState::default();
+    // Only show the selection cursor when this pane is focused.
+    if focused && !fields.is_empty() {
+        ls.select(Some(state.selected.min(fields.len() - 1)));
     }
-
-    f.render_widget(Paragraph::new(lines.join("\n")), inner);
+    f.render_stateful_widget(list, rows[1], &mut ls);
 }
 
 fn format_card_number(num: &str) -> String {
@@ -143,6 +162,21 @@ fn format_card_number(num: &str) -> String {
 mod tests {
     use super::*;
 
+    fn login(username: Option<&str>, totp: bool, uri: Option<&str>) -> VaultItemSummary {
+        VaultItemSummary {
+            id: bward_core::ItemId("1".into()),
+            name: "x".into(),
+            username: username.map(str::to_string),
+            uri_host: uri.map(str::to_string),
+            kind: ItemKind::Login,
+            folder: None,
+            org: None,
+            has_totp: totp,
+            favorite: false,
+            deleted: false,
+        }
+    }
+
     #[test]
     fn formats_card_number_in_4_digit_groups() {
         assert_eq!(
@@ -156,9 +190,24 @@ mod tests {
     }
 
     #[test]
+    fn login_copyable_fields_skip_absent() {
+        let f = copyable_fields(&login(None, false, None));
+        assert_eq!(
+            f.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
+            vec!["Password"]
+        );
+        let f = copyable_fields(&login(Some("u"), true, Some("h")));
+        assert_eq!(
+            f.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
+            vec!["Username", "Password", "TOTP", "URI"]
+        );
+    }
+
+    #[test]
     fn detail_state_default_is_unrevealed_no_secrets() {
         let s = DetailState::default();
         assert!(!s.revealed);
         assert!(s.cached_secrets.is_empty());
+        assert_eq!(s.selected, 0);
     }
 }

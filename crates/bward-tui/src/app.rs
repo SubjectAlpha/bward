@@ -25,6 +25,7 @@ pub enum Screen {
 pub enum Pane {
     Tree,
     List,
+    Detail,
     Search,
 }
 
@@ -102,6 +103,21 @@ impl MainState {
         }
     }
 
+    /// Move the detail-pane field cursor, clamped to the item's copyable fields.
+    pub fn detail_down(&mut self) {
+        let n = self
+            .selected_item()
+            .map(|i| crate::widgets::detail::copyable_fields(i).len())
+            .unwrap_or(0);
+        if n > 0 && self.detail.selected + 1 < n {
+            self.detail.selected += 1;
+        }
+    }
+
+    pub fn detail_up(&mut self) {
+        self.detail.selected = self.detail.selected.saturating_sub(1);
+    }
+
     pub fn clear_expired_toast(&mut self) {
         if let Some(t) = &self.toast {
             if t.is_expired() {
@@ -113,7 +129,8 @@ impl MainState {
     pub fn cycle_focus(&mut self) {
         self.focus = match self.focus {
             Pane::Tree => Pane::List,
-            Pane::List => Pane::Search,
+            Pane::List => Pane::Detail,
+            Pane::Detail => Pane::Search,
             Pane::Search => Pane::Tree,
         };
     }

@@ -5,10 +5,10 @@ expression: snap
 ┌Detail────────────────────────────────────────────────────────────────────────┐
 │Google                                                                        │
 │                                                                              │
-│Username : me@example.com                                                     │
-│Password : ••••••••••••     (p to copy)                                       │
-│URI      : accounts.google.com                                                │
-│TOTP     : fetching…                                                          │
+│Username: me@example.com                                                      │
+│Password: ••••••••                                                            │
+│TOTP    : fetching…                                                           │
+│URI     : accounts.google.com                                                 │
 │                                                                              │
 │                                                                              │
 │                                                                              │

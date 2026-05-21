@@ -516,6 +516,25 @@ async fn handle_main<B: Backend>(
         return Ok(Transition::Stay);
     }
 
+    if state.focus == Pane::Detail {
+        match key.code {
+            Char('j') | Down => state.detail_down(),
+            Char('k') | Up => state.detail_up(),
+            Char(' ') => state.detail.revealed = !state.detail.revealed,
+            Char('c') => {
+                if let Some(key) = state.selected_item().and_then(|item| {
+                    crate::widgets::detail::copyable_fields(item)
+                        .get(state.detail.selected)
+                        .map(|(_, k)| k.clone())
+                }) {
+                    copy_detail_field(state, ui, clipboard, key).await?;
+                }
+            }
+            _ => {}
+        }
+        return Ok(Transition::Stay);
+    }
+
     // List pane.
     match key.code {
         Char('q') => Ok(Transition::Quit),
@@ -586,7 +605,9 @@ async fn handle_main<B: Backend>(
             }
             Ok(Transition::Stay)
         }
-        Char('p') => {
+        // `c` and `p` both copy the password (the common case). Other fields are
+        // copied from the detail pane (Tab to it, j/k to select, c to copy).
+        Char('c') | Char('p') => {
             copy_field(
                 state,
                 ui,
@@ -609,66 +630,6 @@ async fn handle_main<B: Backend>(
                     state.toast = Some(Toast::warn("no username"));
                 }
             }
-            Ok(Transition::Stay)
-        }
-        Char('t') => {
-            // TOTP — server-side via Request::GetTotp.
-            if let Some(item) = state.selected_item() {
-                if !item.has_totp {
-                    state.toast = Some(Toast::warn("no TOTP on this item"));
-                    return Ok(Transition::Stay);
-                }
-                let id = item.id.clone();
-                match ui
-                    .request(&Request::GetTotp { item_id: id }, "Fetching code…")
-                    .await?
-                {
-                    Response::Totp { code, .. } => {
-                        clipboard
-                            .copy(&code, Targets::BOTH)
-                            .map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
-                        state.toast = Some(Toast::info("copied TOTP"));
-                    }
-                    Response::Error(e) => state.toast = Some(Toast::error(format!("totp: {e}"))),
-                    _ => {}
-                }
-            }
-            Ok(Transition::Stay)
-        }
-        Char('#') => {
-            copy_field(
-                state,
-                ui,
-                clipboard,
-                FieldKey::CardNumber,
-                Field::CardNumber,
-                "card number",
-            )
-            .await?;
-            Ok(Transition::Stay)
-        }
-        Char('c') => {
-            copy_field(
-                state,
-                ui,
-                clipboard,
-                FieldKey::CardCvv,
-                Field::CardCvv,
-                "CVV",
-            )
-            .await?;
-            Ok(Transition::Stay)
-        }
-        Char('e') => {
-            copy_field(
-                state,
-                ui,
-                clipboard,
-                FieldKey::CardExpiry,
-                Field::CardExpiry,
-                "expiry",
-            )
-            .await?;
             Ok(Transition::Stay)
         }
         Char('r') => {
@@ -781,24 +742,6 @@ async fn handle_main<B: Backend>(
             let form = FormState::from_draft(&draft, item.id.clone(), &folders, &orgs);
             Ok(Transition::Goto(Screen::Form(Box::new(form))))
         }
-        Char('y') => {
-            if let Some(item) = state.selected_item() {
-                if !matches!(item.kind, bward_core::ItemKind::Note) {
-                    state.toast = Some(Toast::warn("'y' only works on notes"));
-                    return Ok(Transition::Stay);
-                }
-                copy_field(
-                    state,
-                    ui,
-                    clipboard,
-                    FieldKey::Notes,
-                    Field::NoteBody,
-                    "note",
-                )
-                .await?;
-            }
-            Ok(Transition::Stay)
-        }
         _ => Ok(Transition::Stay),
     }
 }
@@ -843,6 +786,143 @@ async fn copy_field<B: Backend>(
         .copy(&value, Targets::BOTH)
         .map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
     state.toast = Some(Toast::info(format!("copied {label}")));
+    Ok(())
+}
+
+/// Copy the field highlighted in the detail pane: Username/URI come from the
+/// summary, TOTP via GetTotp, everything else via GetSecret.
+async fn copy_detail_field<B: Backend>(
+    state: &mut MainState,
+    ui: &mut Ui<'_, B>,
+    clipboard: &mut dyn Clipboard,
+    key: FieldKey,
+) -> Result<()> {
+    let clip = |cb: &mut dyn Clipboard, v: &str| {
+        cb.copy(v, Targets::BOTH)
+            .map_err(|e| anyhow::anyhow!("clipboard: {e}"))
+    };
+    match key {
+        FieldKey::Username => {
+            if let Some(u) = state.selected_item().and_then(|i| i.username.clone()) {
+                clip(clipboard, &u)?;
+                state.toast = Some(Toast::info("copied username"));
+            }
+        }
+        FieldKey::Uri(_) => {
+            if let Some(h) = state.selected_item().and_then(|i| i.uri_host.clone()) {
+                clip(clipboard, &h)?;
+                state.toast = Some(Toast::info("copied URI"));
+            }
+        }
+        FieldKey::Totp => {
+            let id = state
+                .selected_item()
+                .filter(|i| i.has_totp)
+                .map(|i| i.id.clone());
+            if let Some(id) = id {
+                match ui
+                    .request(&Request::GetTotp { item_id: id }, "Fetching code…")
+                    .await?
+                {
+                    Response::Totp { code, .. } => {
+                        clip(clipboard, &code)?;
+                        state.toast = Some(Toast::info("copied TOTP"));
+                    }
+                    Response::Error(e) => state.toast = Some(Toast::error(format!("totp: {e}"))),
+                    _ => {}
+                }
+            }
+        }
+        FieldKey::Password => {
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::Password,
+                Field::Password,
+                "password",
+            )
+            .await?
+        }
+        FieldKey::CardNumber => {
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::CardNumber,
+                Field::CardNumber,
+                "card number",
+            )
+            .await?
+        }
+        FieldKey::CardCvv => {
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::CardCvv,
+                Field::CardCvv,
+                "CVV",
+            )
+            .await?
+        }
+        FieldKey::CardExpiry => {
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::CardExpiry,
+                Field::CardExpiry,
+                "expiry",
+            )
+            .await?
+        }
+        FieldKey::Notes => {
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::Notes,
+                Field::NoteBody,
+                "note",
+            )
+            .await?
+        }
+        FieldKey::IdentityEmail => {
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::IdentityEmail,
+                Field::IdentityField("email".into()),
+                "email",
+            )
+            .await?
+        }
+        FieldKey::IdentityPhone => {
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::IdentityPhone,
+                Field::IdentityField("phone".into()),
+                "phone",
+            )
+            .await?
+        }
+        FieldKey::IdentityAddress => {
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::IdentityAddress,
+                Field::IdentityField("address".into()),
+                "address",
+            )
+            .await?
+        }
+        _ => {}
+    }
     Ok(())
 }
 
