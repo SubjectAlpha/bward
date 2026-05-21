@@ -1,10 +1,11 @@
-//! Animated braille spinner overlay, shown while a request is in flight.
+//! Animated braille spinner, shown as a subtle one-line indicator while a
+//! request is in flight (not a modal).
 
-use ratatui::layout::{Alignment, Rect};
+use ratatui::layout::Rect;
 use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
 /// Braille spinner frames (10-frame rotation).
 pub const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -14,34 +15,23 @@ pub fn glyph(frame: usize) -> &'static str {
     FRAMES[frame % FRAMES.len()]
 }
 
-/// Draw a centered "<spinner> <label>" box over the whole frame.
+/// Draw a single "<spinner> <label>" line on the bottom row of the frame.
 pub fn render(f: &mut Frame<'_>, frame: usize, label: &str) {
-    let area = centered(f.area(), label);
-    f.render_widget(Clear, area);
+    let area = f.area();
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    let row = Rect {
+        x: area.x,
+        y: area.y + area.height - 1,
+        width: area.width,
+        height: 1,
+    };
     let line = Line::from(vec![
         Span::styled(glyph(frame), Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(format!(" {label}")),
     ]);
-    let p = Paragraph::new(line)
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL));
-    f.render_widget(p, area);
-}
-
-/// A small box centered in `area`, wide enough for the label plus the spinner
-/// glyph and borders.
-fn centered(area: Rect, label: &str) -> Rect {
-    let want = label.chars().count() as u16 + 6;
-    let width = want.min(area.width.max(1));
-    let height = 3.min(area.height.max(1));
-    let x = area.x + area.width.saturating_sub(width) / 2;
-    let y = area.y + area.height.saturating_sub(height) / 2;
-    Rect {
-        x,
-        y,
-        width,
-        height,
-    }
+    f.render_widget(Paragraph::new(line), row);
 }
 
 #[cfg(test)]
@@ -56,29 +46,9 @@ mod tests {
     }
 
     #[test]
-    fn centered_box_fits_within_area() {
-        let area = Rect {
-            x: 0,
-            y: 0,
-            width: 80,
-            height: 24,
-        };
-        let r = centered(area, "Logging in…");
-        assert!(r.x + r.width <= area.width);
-        assert!(r.y + r.height <= area.height);
-        assert_eq!(r.height, 3);
-    }
-
-    #[test]
-    fn centered_box_clamps_to_tiny_area() {
-        let area = Rect {
-            x: 0,
-            y: 0,
-            width: 4,
-            height: 1,
-        };
-        let r = centered(area, "Syncing vault…");
-        assert!(r.width <= area.width);
-        assert!(r.height <= area.height);
+    fn render_into_tiny_buffer_does_not_panic() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut term = Terminal::new(TestBackend::new(10, 1)).unwrap();
+        term.draw(|f| render(f, 0, "Logging in…")).unwrap();
     }
 }

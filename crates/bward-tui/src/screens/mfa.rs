@@ -22,7 +22,6 @@ pub struct MfaState {
 pub enum Field {
     Method,
     Code,
-    Trust,
 }
 
 impl MfaState {
@@ -68,8 +67,7 @@ pub fn handle_key(state: &mut MfaState, key: KeyEvent) -> MfaAction {
         KeyCode::Tab => {
             state.focus = match state.focus {
                 Field::Method => Field::Code,
-                Field::Code => Field::Trust,
-                Field::Trust => Field::Method,
+                Field::Code => Field::Method,
             };
             MfaAction::None
         }
@@ -85,7 +83,9 @@ pub fn handle_key(state: &mut MfaState, key: KeyEvent) -> MfaAction {
             }
             MfaAction::None
         }
-        KeyCode::Char(' ') if state.focus == Field::Trust => {
+        // `x` toggles "trust this device" from anywhere — 2FA codes are numeric,
+        // so it never collides with code entry.
+        KeyCode::Char('x') | KeyCode::Char('X') => {
             state.trust_device = !state.trust_device;
             MfaAction::None
         }
@@ -166,13 +166,8 @@ pub fn render(f: &mut Frame<'_>, state: &MfaState) {
         .render_into(code_row[1], f, state.focus == Field::Code);
 
     let check = if state.trust_device { "[x]" } else { "[ ]" };
-    let trust_label = if state.focus == Field::Trust {
-        ">"
-    } else {
-        " "
-    };
     f.render_widget(
-        Paragraph::new(format!("{trust_label} {check} Trust this device")),
+        Paragraph::new(format!("  {check} Trust this device  (x)")),
         rows[2],
     );
 
@@ -180,7 +175,7 @@ pub fn render(f: &mut Frame<'_>, state: &MfaState) {
         f.render_widget(Paragraph::new(err.clone()), rows[4]);
     }
     f.render_widget(
-        Paragraph::new("Tab to switch field · Space to toggle trust · Enter to submit"),
+        Paragraph::new("Tab to switch field · x to toggle trust · Enter to submit"),
         rows[5],
     );
 }
@@ -218,12 +213,12 @@ mod tests {
     }
 
     #[test]
-    fn space_on_trust_focus_toggles_flag() {
+    fn x_toggles_trust_from_any_focus() {
         let mut s = MfaState::new(vec![MfaMethod::Totp]);
-        s.focus = Field::Trust;
-        handle_key(&mut s, k(KeyCode::Char(' ')));
+        assert_eq!(s.focus, Field::Code);
+        handle_key(&mut s, k(KeyCode::Char('x')));
         assert!(s.trust_device);
-        handle_key(&mut s, k(KeyCode::Char(' ')));
+        handle_key(&mut s, k(KeyCode::Char('x')));
         assert!(!s.trust_device);
     }
 
