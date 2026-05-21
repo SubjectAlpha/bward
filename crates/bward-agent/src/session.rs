@@ -4,8 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bward_core::{
-    Backend, BackendState, Error as CoreError, Folder, ItemId, Organization, VaultItem,
-    VaultItemData, VaultItemSummary,
+    Backend, BackendState, Error as CoreError, Folder, Organization, VaultItem, VaultItemData,
 };
 use bward_ipc::{CodecError, Field, Request, Response, read_message, write_message};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -158,9 +157,7 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
             if let Some(resp) = require_unlocked(g.state()) {
                 return (resp, false);
             }
-            let summaries: Vec<VaultItemSummary> =
-                g.items().iter().map(|i| i.summary.clone()).collect();
-            (Response::Items(summaries), false)
+            (Response::Items(g.item_summaries()), false)
         }
         Request::ListFolders => {
             let g = backend.lock().await;
@@ -183,8 +180,11 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
             if let Some(resp) = require_unlocked(g.state()) {
                 return (resp, false);
             }
-            match get_field(g.items(), &item_id, &field) {
-                Ok(s) => (Response::Secret(s), false),
+            match g.reveal_item(&item_id).await {
+                Ok(item) => match get_field(&item, &field) {
+                    Ok(s) => (Response::Secret(s), false),
+                    Err(e) => (Response::Error(e.to_string()), false),
+                },
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
@@ -321,11 +321,8 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
     }
 }
 
-fn get_field(items: &[VaultItem], id: &ItemId, field: &Field) -> Result<String, CoreError> {
-    let item = items
-        .iter()
-        .find(|i| &i.summary.id == id)
-        .ok_or_else(|| CoreError::ItemNotFound(id.0.clone()))?;
+fn get_field(item: &VaultItem, field: &Field) -> Result<String, CoreError> {
+    let id = &item.summary.id;
     let missing = |f: &str| CoreError::FieldMissing {
         item: id.0.clone(),
         field: f.into(),
@@ -362,6 +359,7 @@ fn get_field(items: &[VaultItem], id: &ItemId, field: &Field) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bward_core::ItemId;
     use bward_core::mock::MockBackend;
     use tokio::io::duplex;
 

@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use crate::error::Result;
 use crate::types::{
     BackendState, Folder, ItemId, LoginOutcome, MfaMethod, Organization, TotpCode, VaultItem,
+    VaultItemSummary,
 };
 
 #[async_trait]
@@ -18,9 +19,20 @@ pub trait Backend: Send {
     async fn forget(&mut self) -> Result<()>;
 
     fn state(&self) -> BackendState;
-    fn items(&self) -> &[VaultItem];
+
+    /// Non-secret index for the item list: names, usernames, URI hosts, kind,
+    /// folder/org, flags. A real backend keeps only this decrypted while
+    /// unlocked — secret fields stay encrypted in memory until [`reveal_item`].
+    ///
+    /// [`reveal_item`]: Backend::reveal_item
+    fn item_summaries(&self) -> Vec<VaultItemSummary>;
     fn folders(&self) -> &[Folder];
     fn organizations(&self) -> &[Organization];
+
+    /// Decrypt a single item on demand, including its secret fields. The
+    /// returned plaintext is meant to be consumed and dropped immediately so the
+    /// whole vault is never held decrypted at once.
+    async fn reveal_item(&self, id: &ItemId) -> Result<VaultItem>;
 
     async fn totp_code(&self, item_id: &ItemId) -> Result<Option<TotpCode>>;
 

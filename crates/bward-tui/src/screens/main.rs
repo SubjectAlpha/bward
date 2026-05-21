@@ -90,11 +90,11 @@ pub fn render(f: &mut Frame<'_>, state: &MainState) {
     toast::render(f, rows[2], state.toast.as_ref());
 
     let hint = match state.focus {
-        Pane::Tree => "j/k:nav  Space:expand  Tab:next  q:quit",
+        Pane::Tree => "j/k:nav  Space:expand  t:type  Tab:next  q:quit",
         Pane::List => {
-            "j/k:nav  /:search  c:copy-pass  u:user  n:new  E:edit  D:del  R:restore  Tab:detail"
+            "j/k:nav  /:search  t:type  c:copy-pass  u:user  n:new  E:edit  D:del  R:restore  Tab:detail  q:quit"
         }
-        Pane::Detail => "j/k:field  c:copy  Space:reveal  Tab:next",
+        Pane::Detail => "j/k:field  c:copy  Space:reveal  t:type  Tab:next  q:quit",
         Pane::Search => "Esc:clear  Enter:done  type to filter",
     };
     f.render_widget(Paragraph::new(hint), rows[3]);

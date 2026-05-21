@@ -28,7 +28,7 @@ fn encrypt_type2(enc: &EncKey, mac: &MacKey, iv: [u8; 16], pt: &[u8]) -> String 
         "2.{}|{}|{}",
         base64::engine::general_purpose::STANDARD.encode(iv),
         base64::engine::general_purpose::STANDARD.encode(&ct),
-        base64::engine::general_purpose::STANDARD.encode(&tag)
+        base64::engine::general_purpose::STANDARD.encode(tag)
     )
 }
 

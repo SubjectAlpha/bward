@@ -8,6 +8,10 @@ use crossterm::event::{KeyCode, KeyEvent};
 use crate::screens::{agent_died, confirm, kind_picker, login, mfa, setup, unlock};
 use crate::widgets::{DetailState, FormState, ItemFilter, Toast, TreeWidget};
 
+// One `Screen` exists at a time (the app's current state), so the size
+// disparity between variants costs nothing — boxing would just add a
+// per-transition allocation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Screen {
     Setup(setup::SetupState),
@@ -59,7 +63,8 @@ impl MainState {
         }
     }
 
-    /// Items matching the current tree filter and search query (alphabetical).
+    /// Items matching the current sidebar filter (folder/org/type/trash) and
+    /// search query (alphabetical).
     pub fn filtered(&self) -> Vec<&VaultItemSummary> {
         let filter = self.tree.item_filter();
         let mut matches: Vec<&VaultItemSummary> = self
@@ -68,7 +73,7 @@ impl MainState {
             .filter(|i| pass_tree_filter(i, &filter))
             .filter(|i| pass_search(i, &self.search))
             .collect();
-        matches.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        matches.sort_by_key(|a| a.name.to_lowercase());
         matches
     }
 
@@ -127,10 +132,12 @@ impl MainState {
     }
 
     pub fn cycle_focus(&mut self) {
+        // Tab rotates sidebar → table → detail. Search isn't in the rotation —
+        // it's entered with `/` — but Tab from search still exits to the tree.
         self.focus = match self.focus {
             Pane::Tree => Pane::List,
             Pane::List => Pane::Detail,
-            Pane::Detail => Pane::Search,
+            Pane::Detail => Pane::Tree,
             Pane::Search => Pane::Tree,
         };
     }
@@ -140,6 +147,7 @@ fn pass_tree_filter(item: &VaultItemSummary, filter: &ItemFilter) -> bool {
     match filter {
         ItemFilter::Trash => item.deleted,
         ItemFilter::All => !item.deleted,
+        ItemFilter::Type(kind) => !item.deleted && item.kind == *kind,
         ItemFilter::Vault => !item.deleted && item.org.is_none(),
         ItemFilter::Org(id) => !item.deleted && item.org.as_ref() == Some(id),
         ItemFilter::Folder(id) => !item.deleted && item.folder.as_ref() == Some(id),
@@ -311,5 +319,65 @@ mod tests {
             .collect();
         assert_eq!(only_trash.len(), 1);
         assert_eq!(only_trash[0].name, "Trashed");
+    }
+
+    fn fake_kind(id: &str, name: &str, kind: ItemKind) -> VaultItemSummary {
+        let mut s = fake(id, name, None);
+        s.kind = kind;
+        s
+    }
+
+    #[test]
+    fn type_filter_keeps_only_matching_kind() {
+        let card = fake_kind("2", "Visa", ItemKind::Card);
+        let login = fake_kind("1", "Gmail", ItemKind::Login);
+        assert!(pass_tree_filter(&card, &ItemFilter::Type(ItemKind::Card)));
+        assert!(!pass_tree_filter(&login, &ItemFilter::Type(ItemKind::Card)));
+    }
+
+    #[test]
+    fn type_filter_excludes_trashed_items() {
+        let mut trashed = fake_kind("1", "Old card", ItemKind::Card);
+        trashed.deleted = true;
+        assert!(!pass_tree_filter(
+            &trashed,
+            &ItemFilter::Type(ItemKind::Card)
+        ));
+    }
+
+    #[test]
+    fn filtered_respects_type_selection_via_tree() {
+        let items = vec![
+            fake_kind("1", "Gmail", ItemKind::Login),
+            fake_kind("2", "Visa", ItemKind::Card),
+            fake_kind("3", "Recovery", ItemKind::Note),
+        ];
+        let mut s = MainState::new(items, TreeWidget::from_data(&[], &[]));
+        assert_eq!(s.filtered().len(), 3);
+        // `t` cycles the sidebar to Logins.
+        s.tree.cycle_type();
+        let r = s.filtered();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].name, "Gmail");
+    }
+
+    #[test]
+    fn tab_cycles_tree_list_detail_skipping_search() {
+        let mut s = MainState::new(vec![], TreeWidget::from_data(&[], &[]));
+        s.focus = Pane::Tree;
+        s.cycle_focus();
+        assert_eq!(s.focus, Pane::List);
+        s.cycle_focus();
+        assert_eq!(s.focus, Pane::Detail);
+        s.cycle_focus();
+        assert_eq!(s.focus, Pane::Tree); // wraps without touching Search
+    }
+
+    #[test]
+    fn tab_from_search_returns_to_tree() {
+        let mut s = MainState::new(vec![], TreeWidget::from_data(&[], &[]));
+        s.focus = Pane::Search;
+        s.cycle_focus();
+        assert_eq!(s.focus, Pane::Tree);
     }
 }

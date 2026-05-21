@@ -64,11 +64,14 @@ fn login_masked_default() {
 
 #[test]
 fn login_revealed_with_totp() {
-    let mut state = DetailState::default();
-    state.revealed = true;
-    state
-        .cached_secrets
-        .insert(FieldKey::Password, "hunter2".into());
+    let mut state = DetailState {
+        revealed: true,
+        ..Default::default()
+    };
+    state.cached_secrets.insert(
+        FieldKey::Password,
+        zeroize::Zeroizing::new("hunter2".to_string()),
+    );
     state.totp_display = Some(TotpDisplay {
         code: "482913".into(),
         seconds_remaining: 18,

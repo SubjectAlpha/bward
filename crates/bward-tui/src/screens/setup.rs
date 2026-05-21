@@ -157,8 +157,10 @@ mod tests {
 
     #[test]
     fn enter_on_email_with_value_submits() {
-        let mut s = SetupState::default();
-        s.focus = Field::Email;
+        let mut s = SetupState {
+            focus: Field::Email,
+            ..Default::default()
+        };
         for c in "me@x.com".chars() {
             handle_key(&mut s, k(KeyCode::Char(c)));
         }
@@ -174,9 +176,11 @@ mod tests {
 
     #[test]
     fn submit_trims_surrounding_whitespace_from_email_and_server() {
-        let mut s = SetupState::default();
         // Simulate a pasted email with leading/trailing spaces.
-        s.focus = Field::Email;
+        let mut s = SetupState {
+            focus: Field::Email,
+            ..Default::default()
+        };
         for c in "  me@x.com  ".chars() {
             handle_key(&mut s, k(KeyCode::Char(c)));
         }
@@ -192,8 +196,10 @@ mod tests {
 
     #[test]
     fn enter_on_email_without_value_shows_error() {
-        let mut s = SetupState::default();
-        s.focus = Field::Email;
+        let mut s = SetupState {
+            focus: Field::Email,
+            ..Default::default()
+        };
         let act = handle_key(&mut s, k(KeyCode::Enter));
         assert_eq!(act, SetupAction::None);
         assert!(s.error.is_some());

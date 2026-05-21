@@ -54,6 +54,24 @@ pub fn convert(
     }
 }
 
+/// Decrypt a single cipher by id on demand, including its secret fields.
+///
+/// Used by the reveal-on-demand path so the backend can keep ciphers encrypted
+/// in memory and only ever materialize one item's plaintext at a time. Returns
+/// `None` if the id isn't present or the cipher isn't decryptable (per-cipher
+/// key / inaccessible org) — same filtering as [`convert`].
+pub fn reveal_cipher(
+    ciphers: &[Cipher],
+    id: &str,
+    user_key: &StretchedKey,
+    org_keys: &HashMap<OrgId, OrgKey>,
+) -> Option<VaultItem> {
+    ciphers
+        .iter()
+        .find(|c| c.id.as_str() == id)
+        .and_then(|c| decrypt_cipher(c, user_key, org_keys))
+}
+
 fn decrypt_string_with(key: &StretchedKey, s: &str) -> Option<String> {
     let parsed = EncString::parse(s).ok()?;
     let bytes = parsed.decrypt_symmetric(key).ok()?;

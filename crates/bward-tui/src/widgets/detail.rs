@@ -12,6 +12,7 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub enum FieldKey {
@@ -35,7 +36,9 @@ pub enum FieldKey {
 #[derive(Debug, Default)]
 pub struct DetailState {
     pub revealed: bool,
-    pub cached_secrets: HashMap<FieldKey, String>,
+    /// Decrypted secret values fetched on demand. Wrapped in `Zeroizing` so the
+    /// plaintext is wiped from memory when an entry is dropped or the map clears.
+    pub cached_secrets: HashMap<FieldKey, Zeroizing<String>>,
     pub totp_display: Option<TotpDisplay>,
     /// Index into [`copyable_fields`] of the highlighted field (Detail pane).
     pub selected: usize,
@@ -96,7 +99,7 @@ fn display_value(key: &FieldKey, item: &VaultItemSummary, state: &DetailState) -
             (None, _) => "•••• •••• •••• ••••".into(),
         },
         FieldKey::Password | FieldKey::CardCvv => match (cached, state.revealed) {
-            (Some(s), true) => s.clone(),
+            (Some(s), true) => s.to_string(),
             _ => "••••••••".into(),
         },
         // Non-secret-by-reveal fields: show cached value or a placeholder.

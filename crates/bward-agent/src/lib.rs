@@ -15,18 +15,23 @@ use tracing::{error, info};
 
 use crate::session::{Activity, ConfigSource, SharedActivity, SharedBackend, serve};
 
-pub fn default_socket_path() -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+/// Per-user runtime directory for the socket + pid file. Prefers
+/// `$XDG_RUNTIME_DIR` (already mode 0700, owned by the user). When it's unset
+/// we fall back to a *private subdirectory* of the system temp dir rather than
+/// the shared temp dir itself — `prepare_socket_dir` then locks it to 0700 so
+/// another local user can't reach the unlocked-vault socket.
+fn runtime_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    dir.join("bward-agent.sock")
+        .unwrap_or_else(|| std::env::temp_dir().join("bward"))
+}
+
+pub fn default_socket_path() -> PathBuf {
+    runtime_dir().join("bward-agent.sock")
 }
 
 pub fn default_pid_path() -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    dir.join("bward-agent.pid")
+    runtime_dir().join("bward-agent.pid")
 }
 
 /// Run the agent until something signals Shutdown.
@@ -35,6 +40,7 @@ pub async fn run_agent(
     backend: Box<dyn Backend>,
     config: ConfigSource,
 ) -> Result<()> {
+    prepare_socket_dir(socket_path)?;
     if socket_path.exists() {
         std::fs::remove_file(socket_path)
             .with_context(|| format!("removing stale socket at {}", socket_path.display()))?;
@@ -127,4 +133,45 @@ fn set_socket_mode_600(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let perms = std::fs::Permissions::from_mode(0o600);
     std::fs::set_permissions(path, perms).with_context(|| format!("chmod 600 {}", path.display()))
+}
+
+/// Ensure the socket's parent directory exists and is private (mode 0700).
+///
+/// `$XDG_RUNTIME_DIR` is already a 0700 user-owned dir, so we leave it alone.
+/// For the temp-dir fallback we create and lock down our own subdirectory; if
+/// it already exists owned by another user, `set_permissions` fails with EPERM
+/// and we refuse to start rather than expose the socket. A 0700 parent also
+/// closes the bind→chmod window on the socket file itself: no other user can
+/// traverse into the directory regardless of the socket's transient mode.
+#[cfg(unix)]
+fn prepare_socket_dir(socket_path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(parent) = socket_path.parent() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(parent)
+        .with_context(|| format!("creating socket dir {}", parent.display()))?;
+    let is_xdg = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(|d| Path::new(&d) == parent)
+        .unwrap_or(false);
+    if !is_xdg {
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700)).with_context(
+            || {
+                format!(
+                    "locking socket dir {} to 0700 (is it owned by another user?)",
+                    parent.display()
+                )
+            },
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn prepare_socket_dir(socket_path: &Path) -> Result<()> {
+    if let Some(parent) = socket_path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating socket dir {}", parent.display()))?;
+    }
+    Ok(())
 }

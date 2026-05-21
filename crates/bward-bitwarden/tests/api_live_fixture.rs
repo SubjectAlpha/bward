@@ -176,10 +176,10 @@ fn hmac_sha1_raw(key: &[u8], msg: &[u8]) -> [u8; 20] {
         opad[i] ^= k[i];
     }
 
-    let inner = Sha1::new().chain_update(&ipad).chain_update(msg).finalize();
+    let inner = Sha1::new().chain_update(ipad).chain_update(msg).finalize();
     let outer = Sha1::new()
-        .chain_update(&opad)
-        .chain_update(&inner)
+        .chain_update(opad)
+        .chain_update(inner)
         .finalize();
     outer.into()
 }

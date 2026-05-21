@@ -1,6 +1,7 @@
 //! bward-tui: ratatui frontend that talks to the agent.
 
 pub mod app;
+pub mod clip;
 pub mod recovery;
 pub mod screens;
 pub mod totp;
@@ -8,10 +9,12 @@ pub mod widgets;
 
 use std::io;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use bward_clipboard::{Clipboard, Targets};
+
+use crate::clip::ManagedClipboard;
 use bward_ipc::{Field, Request, Response, read_message, write_message};
 use crossterm::ExecutableCommand;
 use crossterm::event::{Event, EventStream, KeyEventKind};
@@ -200,12 +203,18 @@ async fn drive<B: Backend>(
     socket: PathBuf,
     mock: bool,
 ) -> Result<()> {
+    let mut clipboard = ManagedClipboard::new(clipboard);
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
         ui.terminal.draw(|f| render_screen(f, &screen))?;
 
         tokio::select! {
             _ = tick.tick() => {
+                if clipboard.clear_if_due(Instant::now())
+                    && let Screen::Main(m) = &mut screen
+                {
+                    m.toast = Some(Toast::info("clipboard cleared"));
+                }
                 if let Screen::Main(m) = &mut screen {
                     m.clear_expired_toast();
                     let now = unix_now();
@@ -260,7 +269,7 @@ async fn drive<B: Backend>(
                     Screen::Login(s)      => handle_login(s, key, ui).await,
                     Screen::Mfa(s)        => handle_mfa(s, key, ui).await,
                     Screen::Unlock(s)     => handle_unlock(s, key, ui).await,
-                    Screen::Main(s)       => handle_main(s, key, ui, clipboard).await,
+                    Screen::Main(s)       => handle_main(s, key, ui, &mut clipboard).await,
                     Screen::AgentDied(s)  => handle_agent_died(s, key, &socket, mock, ui).await,
                     Screen::KindPicker(s) => handle_kind_picker(s, key, ui).await,
                     Screen::Form(s)       => handle_form(s, key, ui).await,
@@ -325,6 +334,9 @@ fn render_screen(f: &mut ratatui::prelude::Frame<'_>, screen: &Screen) {
     }
 }
 
+// Transient, single-instance return value; large_enum_variant is noise here
+// for the same reason it is on `Screen` (which is the large variant).
+#[allow(clippy::large_enum_variant)]
 enum Transition {
     Stay,
     Goto(Screen),
@@ -491,7 +503,7 @@ async fn handle_main<B: Backend>(
     state: &mut MainState,
     key: crossterm::event::KeyEvent,
     ui: &mut Ui<'_, B>,
-    clipboard: &mut dyn Clipboard,
+    clipboard: &mut ManagedClipboard<'_>,
 ) -> Result<Transition> {
     use crossterm::event::KeyCode::*;
 
@@ -502,6 +514,20 @@ async fn handle_main<B: Backend>(
 
     if state.focus == Pane::Search {
         let _ = handle_search_key(state, key);
+        return Ok(Transition::Stay);
+    }
+
+    // `q` quits from any (non-search) pane.
+    if key.code == Char('q') {
+        return Ok(Transition::Quit);
+    }
+
+    // Cycle the sidebar's item-type filter from any non-search pane.
+    if key.code == Char('t') {
+        if state.tree.cycle_type() == TreeAction::SelectionChanged {
+            state.list_selected = 0;
+            state.detail = DetailState::default();
+        }
         return Ok(Transition::Stay);
     }
 
@@ -537,7 +563,6 @@ async fn handle_main<B: Backend>(
 
     // List pane.
     match key.code {
-        Char('q') => Ok(Transition::Quit),
         Char('Q') => {
             let _ = ui.request(&Request::Lock, "Locking…").await?;
             Ok(Transition::Quit)
@@ -580,6 +605,10 @@ async fn handle_main<B: Backend>(
                     };
                     if let Some((fk, f)) = field_pair {
                         let id = item.id.clone();
+                        // Not the entry API: the IPC fetch (.await) sits between
+                        // the vacancy check and the insert, so an Entry would
+                        // have to hold a &mut borrow of the map across the await.
+                        #[allow(clippy::map_entry)]
                         if !state.detail.cached_secrets.contains_key(&fk) {
                             let resp = ui
                                 .request(
@@ -592,7 +621,10 @@ async fn handle_main<B: Backend>(
                                 .await?;
                             match resp {
                                 Response::Secret(s) => {
-                                    state.detail.cached_secrets.insert(fk, s);
+                                    state
+                                        .detail
+                                        .cached_secrets
+                                        .insert(fk, zeroize::Zeroizing::new(s));
                                 }
                                 Response::Error(e) => {
                                     state.toast = Some(Toast::error(format!("fetch: {e}")))
@@ -749,7 +781,7 @@ async fn handle_main<B: Backend>(
 async fn copy_field<B: Backend>(
     state: &mut MainState,
     ui: &mut Ui<'_, B>,
-    clipboard: &mut dyn Clipboard,
+    clipboard: &mut ManagedClipboard<'_>,
     fk: FieldKey,
     f: Field,
     label: &str,
@@ -771,8 +803,9 @@ async fn copy_field<B: Backend>(
                 .await?;
             match resp {
                 Response::Secret(s) => {
-                    state.detail.cached_secrets.insert(fk, s.clone());
-                    s
+                    let z = zeroize::Zeroizing::new(s);
+                    state.detail.cached_secrets.insert(fk, z.clone());
+                    z
                 }
                 Response::Error(e) => {
                     state.toast = Some(Toast::error(format!("{label}: {e}")));
@@ -794,10 +827,10 @@ async fn copy_field<B: Backend>(
 async fn copy_detail_field<B: Backend>(
     state: &mut MainState,
     ui: &mut Ui<'_, B>,
-    clipboard: &mut dyn Clipboard,
+    clipboard: &mut ManagedClipboard<'_>,
     key: FieldKey,
 ) -> Result<()> {
-    let clip = |cb: &mut dyn Clipboard, v: &str| {
+    let clip = |cb: &mut ManagedClipboard<'_>, v: &str| {
         cb.copy(v, Targets::BOTH)
             .map_err(|e| anyhow::anyhow!("clipboard: {e}"))
     };

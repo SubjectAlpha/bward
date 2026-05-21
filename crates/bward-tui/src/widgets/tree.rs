@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bward_core::{Folder, FolderId, OrgId, Organization};
+use bward_core::{Folder, FolderId, ItemKind, OrgId, Organization};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::prelude::Frame;
@@ -15,6 +15,10 @@ const PAGE: usize = 10;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeKind {
     All,
+    /// Collapsible header for the item-type filters.
+    Types,
+    /// Filter to a single item kind (child of `Types`).
+    Type(ItemKind),
     Vault,
     Org(OrgId),
     Folder(FolderId, Option<OrgId>),
@@ -34,6 +38,7 @@ pub struct TreeNode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemFilter {
     All,
+    Type(ItemKind),
     Vault,
     Org(OrgId),
     Folder(FolderId),
@@ -53,6 +58,16 @@ pub enum TreeAction {
     SelectionChanged,
 }
 
+/// Stable id fragment for a type node, so `cycle_type` can address them by id.
+fn type_slug(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Login => "login",
+        ItemKind::Card => "card",
+        ItemKind::Note => "note",
+        ItemKind::Identity => "identity",
+    }
+}
+
 impl TreeWidget {
     pub fn from_data(folders: &[Folder], orgs: &[Organization]) -> Self {
         let mut nodes = Vec::new();
@@ -66,6 +81,33 @@ impl TreeWidget {
             parent: None,
             has_children: false,
         });
+
+        // Item-type filters under a collapsible "Types" header.
+        let types_id = "types".to_string();
+        nodes.push(TreeNode {
+            id: types_id.clone(),
+            label: "Types".into(),
+            kind: NodeKind::Types,
+            depth: 0,
+            parent: None,
+            has_children: true,
+        });
+        expanded.insert(types_id.clone());
+        for (kind, label) in [
+            (ItemKind::Login, "Logins"),
+            (ItemKind::Card, "Cards"),
+            (ItemKind::Note, "Notes"),
+            (ItemKind::Identity, "Identities"),
+        ] {
+            nodes.push(TreeNode {
+                id: format!("type:{}", type_slug(kind)),
+                label: format!("• {label}"),
+                kind: NodeKind::Type(kind),
+                depth: 1,
+                parent: Some(types_id.clone()),
+                has_children: false,
+            });
+        }
 
         let vault_id = "vault".to_string();
         nodes.push(TreeNode {
@@ -163,30 +205,22 @@ impl TreeWidget {
             return TreeAction::None;
         }
         match key.code {
-            KeyCode::Char('j') | KeyCode::Down => {
-                if self.selected + 1 < visible.len() {
-                    self.selected += 1;
-                    return TreeAction::SelectionChanged;
-                }
+            KeyCode::Char('j') | KeyCode::Down if self.selected + 1 < visible.len() => {
+                self.selected += 1;
+                return TreeAction::SelectionChanged;
             }
-            KeyCode::Char('k') | KeyCode::Up => {
-                if self.selected > 0 {
-                    self.selected -= 1;
-                    return TreeAction::SelectionChanged;
-                }
+            KeyCode::Char('k') | KeyCode::Up if self.selected > 0 => {
+                self.selected -= 1;
+                return TreeAction::SelectionChanged;
             }
-            KeyCode::PageDown => {
+            KeyCode::PageDown if self.selected < visible.len() - 1 => {
                 let last = visible.len() - 1;
-                if self.selected < last {
-                    self.selected = (self.selected + PAGE).min(last);
-                    return TreeAction::SelectionChanged;
-                }
+                self.selected = (self.selected + PAGE).min(last);
+                return TreeAction::SelectionChanged;
             }
-            KeyCode::PageUp => {
-                if self.selected > 0 {
-                    self.selected = self.selected.saturating_sub(PAGE);
-                    return TreeAction::SelectionChanged;
-                }
+            KeyCode::PageUp if self.selected > 0 => {
+                self.selected = self.selected.saturating_sub(PAGE);
+                return TreeAction::SelectionChanged;
             }
             KeyCode::Char(' ') | KeyCode::Enter => {
                 let node_idx = visible[self.selected];
@@ -232,11 +266,43 @@ impl TreeWidget {
         let node = &self.nodes[visible[self.selected]];
         match &node.kind {
             NodeKind::All => ItemFilter::All,
+            // The group header acts like "all types".
+            NodeKind::Types => ItemFilter::All,
+            NodeKind::Type(kind) => ItemFilter::Type(*kind),
             NodeKind::Vault => ItemFilter::Vault,
             NodeKind::Org(id) => ItemFilter::Org(id.clone()),
             NodeKind::Folder(id, _) => ItemFilter::Folder(id.clone()),
             NodeKind::Trash => ItemFilter::Trash,
         }
+    }
+
+    /// Move the selection to the next item-type filter, wrapping
+    /// `All → Logins → Cards → Notes → Identities → All`. Expands the Types
+    /// group so the target row is reachable. Driven by the `t` keybind.
+    pub fn cycle_type(&mut self) -> TreeAction {
+        self.expanded.insert("types".to_string());
+        let seq = [
+            "all",
+            "type:login",
+            "type:card",
+            "type:note",
+            "type:identity",
+        ];
+        let visible = self.visible_indices();
+        let cur_id = visible
+            .get(self.selected)
+            .map(|&i| self.nodes[i].id.as_str());
+        let next_id = match cur_id.and_then(|id| seq.iter().position(|&s| s == id)) {
+            Some(p) => seq[(p + 1) % seq.len()],
+            // Not currently on a cycle node → start at the first concrete type.
+            None => "type:login",
+        };
+        let visible = self.visible_indices();
+        if let Some(pos) = visible.iter().position(|&i| self.nodes[i].id == next_id) {
+            self.selected = pos;
+            return TreeAction::SelectionChanged;
+        }
+        TreeAction::None
     }
 
     /// Update the Trash node's label with a count (or plain "Trash" when 0).
@@ -338,13 +404,28 @@ mod tests {
         assert_eq!(t.item_filter(), ItemFilter::All);
     }
 
+    fn press(t: &mut TreeWidget, c: char) {
+        t.handle_key(KeyEvent::new(
+            KeyCode::Char(c),
+            crossterm::event::KeyModifiers::NONE,
+        ));
+    }
+
+    /// Navigate `j` until `item_filter()` satisfies `pred` (bounded so layout
+    /// changes don't make these tests brittle).
+    fn nav_until(t: &mut TreeWidget, pred: impl Fn(&ItemFilter) -> bool) {
+        for _ in 0..t.visible_indices().len() {
+            if pred(&t.item_filter()) {
+                return;
+            }
+            press(t, 'j');
+        }
+    }
+
     #[test]
     fn item_filter_for_vault_node() {
         let mut t = TreeWidget::from_data(&[], &[]);
-        t.handle_key(KeyEvent::new(
-            KeyCode::Char('j'),
-            crossterm::event::KeyModifiers::NONE,
-        ));
+        nav_until(&mut t, |f| *f == ItemFilter::Vault);
         assert_eq!(t.item_filter(), ItemFilter::Vault);
     }
 
@@ -352,20 +433,48 @@ mod tests {
     fn collapse_then_left_moves_to_parent() {
         let folders = vec![folder("f1", "Email", None)];
         let mut t = TreeWidget::from_data(&folders, &[]);
-        t.handle_key(KeyEvent::new(
-            KeyCode::Char('j'),
-            crossterm::event::KeyModifiers::NONE,
-        ));
-        t.handle_key(KeyEvent::new(
-            KeyCode::Char('j'),
-            crossterm::event::KeyModifiers::NONE,
-        ));
+        nav_until(&mut t, |f| matches!(f, ItemFilter::Folder(_)));
         assert!(matches!(t.item_filter(), ItemFilter::Folder(_)));
-        t.handle_key(KeyEvent::new(
-            KeyCode::Char('h'),
-            crossterm::event::KeyModifiers::NONE,
-        ));
+        press(&mut t, 'h');
         assert_eq!(t.item_filter(), ItemFilter::Vault);
+    }
+
+    #[test]
+    fn types_group_and_children_present() {
+        let t = TreeWidget::from_data(&[], &[]);
+        assert!(t.nodes.iter().any(|n| n.kind == NodeKind::Types));
+        for k in [
+            ItemKind::Login,
+            ItemKind::Card,
+            ItemKind::Note,
+            ItemKind::Identity,
+        ] {
+            assert!(t.nodes.iter().any(|n| n.kind == NodeKind::Type(k)));
+        }
+    }
+
+    #[test]
+    fn cycle_type_walks_all_then_each_kind_and_wraps() {
+        let mut t = TreeWidget::from_data(&[], &[]);
+        assert_eq!(t.item_filter(), ItemFilter::All);
+        t.cycle_type();
+        assert_eq!(t.item_filter(), ItemFilter::Type(ItemKind::Login));
+        t.cycle_type();
+        assert_eq!(t.item_filter(), ItemFilter::Type(ItemKind::Card));
+        t.cycle_type();
+        assert_eq!(t.item_filter(), ItemFilter::Type(ItemKind::Note));
+        t.cycle_type();
+        assert_eq!(t.item_filter(), ItemFilter::Type(ItemKind::Identity));
+        t.cycle_type();
+        assert_eq!(t.item_filter(), ItemFilter::All);
+    }
+
+    #[test]
+    fn cycle_type_expands_collapsed_types_group() {
+        let mut t = TreeWidget::from_data(&[], &[]);
+        t.expanded.remove("types");
+        t.cycle_type();
+        assert_eq!(t.item_filter(), ItemFilter::Type(ItemKind::Login));
     }
 
     #[test]

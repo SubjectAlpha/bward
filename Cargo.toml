@@ -17,6 +17,16 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 
+# Speed up dev-build crypto. The KDFs (Argon2id, PBKDF2 600k) are intentionally
+# CPU-heavy; unoptimized they make a `cargo run` unlock take ~9s vs ~0.3s in
+# release. opt-level=1 on our own crates covers the generic PBKDF2/HMAC code that
+# monomorphizes into them, while staying debuggable; deps get full opt-level=3.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
 [workspace.dependencies]
 bward-core       = { path = "crates/bward-core" }
 bward-ipc        = { path = "crates/bward-ipc" }

@@ -240,8 +240,18 @@ impl Backend for MockBackend {
     fn state(&self) -> BackendState {
         self.state
     }
-    fn items(&self) -> &[VaultItem] {
-        &self.items
+    fn item_summaries(&self) -> Vec<VaultItemSummary> {
+        self.items.iter().map(|i| i.summary.clone()).collect()
+    }
+    async fn reveal_item(&self, id: &ItemId) -> Result<VaultItem> {
+        if self.state != BackendState::Unlocked {
+            return Err(Error::Locked);
+        }
+        self.items
+            .iter()
+            .find(|i| &i.summary.id == id)
+            .cloned()
+            .ok_or_else(|| Error::ItemNotFound(id.0.clone()))
     }
     fn folders(&self) -> &[Folder] {
         &self.folders
@@ -345,7 +355,7 @@ mod tests {
     #[tokio::test]
     async fn fixtures_have_three_items_and_two_folders_one_org() {
         let m = MockBackend::unlocked_with_fixtures();
-        assert_eq!(m.items().len(), 3);
+        assert_eq!(m.item_summaries().len(), 3);
         assert_eq!(m.folders().len(), 3);
         assert_eq!(m.organizations().len(), 1);
         assert_eq!(m.state(), BackendState::Unlocked);
@@ -365,7 +375,7 @@ mod tests {
         assert!(matches!(outcome, LoginOutcome::MfaRequired(_)));
         m.submit_mfa("000000", MfaMethod::Totp).await.unwrap();
         assert_eq!(m.state(), BackendState::Unlocked);
-        assert_eq!(m.items().len(), 3);
+        assert_eq!(m.item_summaries().len(), 3);
     }
 
     #[tokio::test]
@@ -397,31 +407,31 @@ mod tests {
     #[tokio::test]
     async fn create_item_appends() {
         let mut m = MockBackend::unlocked_with_fixtures();
-        let before = m.items().len();
+        let before = m.item_summaries().len();
         m.create_item(&login_draft("New")).await.unwrap();
-        assert_eq!(m.items().len(), before + 1);
-        assert!(m.items().iter().any(|i| i.summary.name == "New"));
+        assert_eq!(m.item_summaries().len(), before + 1);
+        assert!(m.item_summaries().iter().any(|i| i.name == "New"));
     }
 
     #[tokio::test]
     async fn soft_delete_then_restore_uses_deleted_flag() {
         let mut m = MockBackend::unlocked_with_fixtures();
-        let id = m.items()[0].summary.id.clone();
+        let id = m.item_summaries()[0].id.clone();
         m.soft_delete_item(&id).await.unwrap();
-        let it = m.items().iter().find(|i| i.summary.id == id).unwrap();
-        assert!(it.summary.deleted);
+        let it = m.item_summaries().into_iter().find(|i| i.id == id).unwrap();
+        assert!(it.deleted);
         m.restore_item(&id).await.unwrap();
-        let it = m.items().iter().find(|i| i.summary.id == id).unwrap();
-        assert!(!it.summary.deleted);
+        let it = m.item_summaries().into_iter().find(|i| i.id == id).unwrap();
+        assert!(!it.deleted);
     }
 
     #[tokio::test]
     async fn delete_item_removes_permanently() {
         let mut m = MockBackend::unlocked_with_fixtures();
-        let id = m.items()[0].summary.id.clone();
+        let id = m.item_summaries()[0].id.clone();
         m.soft_delete_item(&id).await.unwrap();
         m.delete_item(&id).await.unwrap();
-        assert!(!m.items().iter().any(|i| i.summary.id == id));
+        assert!(!m.item_summaries().iter().any(|i| i.id == id));
         assert!(m.restore_item(&id).await.is_err());
     }
 
@@ -452,9 +462,9 @@ mod tests {
     #[tokio::test]
     async fn update_item_replaces_contents() {
         let mut m = MockBackend::unlocked_with_fixtures();
-        let id = m.items()[0].summary.id.clone();
+        let id = m.item_summaries()[0].id.clone();
         m.update_item(&id, &login_draft("Renamed")).await.unwrap();
-        let item = m.items().iter().find(|i| i.summary.id == id).unwrap();
-        assert_eq!(item.summary.name, "Renamed");
+        let item = m.item_summaries().into_iter().find(|i| i.id == id).unwrap();
+        assert_eq!(item.name, "Renamed");
     }
 }

@@ -6,11 +6,11 @@ use async_trait::async_trait;
 use bward_core::{
     Backend, BackendState, Error as CoreError, Folder as DomainFolder, ItemId, LoginOutcome,
     MfaMethod as CoreMfaMethod, Organization as DomainOrg, Result as CoreResult, TotpCode,
-    VaultItem,
+    VaultItem, VaultItemSummary,
 };
 
-use crate::adapter::{Decrypted, convert};
-use crate::api::types::SyncResponse;
+use crate::adapter::{Decrypted, convert, reveal_cipher};
+use crate::api::types::{Cipher, SyncResponse};
 use crate::api::{
     ApiClient, ApiError, AuthTokens, LoginOutcome as ApiLoginOutcome, MfaProvider, MfaRequest,
     PasswordLoginRequest,
@@ -33,25 +33,33 @@ pub struct BitwardenBackend {
 
 enum State {
     LoggedOut,
-    Locked {
-        kdf: KdfParams,
-    },
+    // No `kdf` here: unlock() reads the authoritative KDF params from the
+    // on-disk session, so caching a copy in this state would be dead weight.
+    Locked,
     AwaitingMfa {
         master_password: String,
         master_password_hash: Vec<u8>,
         master_key: MasterKey,
         kdf: KdfParams,
-        providers: Vec<MfaProvider>,
+        // Captured at login for the not-yet-wired captcha continuation flow
+        // (see token.rs::build_password_form). Replayed on MFA submit once
+        // that flow lands; unused until then.
+        #[allow(dead_code)]
         captcha_bypass: Option<String>,
     },
     Unlocked {
         user_key: StretchedKey,
         org_keys: HashMap<bward_core::OrgId, OrgKey>,
         tokens: AuthTokens,
-        items: Vec<VaultItem>,
+        // Non-secret index for the list UI (names/usernames/URI hosts), kept
+        // decrypted. Secret fields are NOT here.
+        summaries: Vec<VaultItemSummary>,
+        // The vault's ciphers, still encrypted. A single item is decrypted on
+        // demand via `reveal_item`, so the full plaintext vault never resides
+        // in memory after unlock.
+        ciphers: Vec<Cipher>,
         folders: Vec<DomainFolder>,
         organizations: Vec<DomainOrg>,
-        kdf: KdfParams,
     },
 }
 
@@ -83,9 +91,7 @@ impl BitwardenBackend {
             .map_err(api_to_core)?;
         Ok(Self {
             client,
-            state: State::Locked {
-                kdf: KdfParams::Pbkdf2 { iterations: 600000 },
-            },
+            state: State::Locked,
             paths,
             server_url: String::new(),
             email: String::new(),
@@ -125,6 +131,10 @@ impl BitwardenBackend {
             folders,
             organizations,
         } = convert(&sync, &user_key, &org_keys);
+        // Keep only the non-secret index resident; the decrypted `items` (with
+        // passwords etc.) are dropped at the end of this scope.
+        let summaries: Vec<VaultItemSummary> = items.iter().map(|i| i.summary.clone()).collect();
+        drop(items);
 
         save_vault(&self.paths.vault, password_for_save, &sync)
             .map_err(|e| CoreError::Backend(format!("save vault: {e}")))?;
@@ -143,10 +153,10 @@ impl BitwardenBackend {
             user_key,
             org_keys,
             tokens,
-            items,
+            summaries,
+            ciphers: sync.ciphers,
             folders,
             organizations,
-            kdf,
         };
         Ok(())
     }
@@ -294,7 +304,6 @@ impl Backend for BitwardenBackend {
                     master_password_hash: pw_hash,
                     master_key: mk,
                     kdf,
-                    providers,
                     captcha_bypass: captcha_bypass_token,
                 };
                 Ok(LoginOutcome::MfaRequired(methods))
@@ -412,6 +421,8 @@ impl Backend for BitwardenBackend {
             folders,
             organizations,
         } = convert(&sync, &user_key, &org_keys);
+        let summaries: Vec<VaultItemSummary> = items.iter().map(|i| i.summary.clone()).collect();
+        drop(items);
 
         // Try to refresh access token. If refresh fails (offline), surface
         // Unlocked anyway with stale tokens; sync() will retry later.
@@ -429,10 +440,10 @@ impl Backend for BitwardenBackend {
             user_key,
             org_keys,
             tokens,
-            items,
+            summaries,
+            ciphers: sync.ciphers,
             folders,
             organizations,
-            kdf: session.kdf,
         };
         bward_log::audit(
             bward_log::AuditEvent::Unlock,
@@ -442,8 +453,8 @@ impl Backend for BitwardenBackend {
     }
 
     async fn lock(&mut self) {
-        if let State::Unlocked { kdf, .. } = std::mem::replace(&mut self.state, State::LoggedOut) {
-            self.state = State::Locked { kdf };
+        if let State::Unlocked { .. } = std::mem::replace(&mut self.state, State::LoggedOut) {
+            self.state = State::Locked;
         }
         bward_log::audit(
             bward_log::AuditEvent::Lock,
@@ -468,7 +479,8 @@ impl Backend for BitwardenBackend {
             tokens,
             user_key,
             org_keys,
-            items,
+            summaries,
+            ciphers,
             folders,
             organizations,
             ..
@@ -505,7 +517,9 @@ impl Backend for BitwardenBackend {
             organizations: new_orgs,
         } = convert(&sync_resp, user_key, org_keys);
         let cipher_count = sync_resp.ciphers.len();
-        *items = new_items;
+        *summaries = new_items.iter().map(|i| i.summary.clone()).collect();
+        drop(new_items);
+        *ciphers = sync_resp.ciphers;
         *folders = new_folders;
         *organizations = new_orgs;
         bward_log::audit(
@@ -528,16 +542,16 @@ impl Backend for BitwardenBackend {
     fn state(&self) -> BackendState {
         match self.state {
             State::LoggedOut => BackendState::LoggedOut,
-            State::Locked { .. } => BackendState::Locked,
+            State::Locked => BackendState::Locked,
             State::AwaitingMfa { .. } => BackendState::LoggedOut,
             State::Unlocked { .. } => BackendState::Unlocked,
         }
     }
 
-    fn items(&self) -> &[VaultItem] {
+    fn item_summaries(&self) -> Vec<VaultItemSummary> {
         match &self.state {
-            State::Unlocked { items, .. } => items,
-            _ => &[],
+            State::Unlocked { summaries, .. } => summaries.clone(),
+            _ => Vec::new(),
         }
     }
 
@@ -560,15 +574,21 @@ impl Backend for BitwardenBackend {
         Ok(None)
     }
 
-    async fn get_item(&self, id: &ItemId) -> CoreResult<bward_core::ItemDraft> {
+    async fn reveal_item(&self, id: &ItemId) -> CoreResult<VaultItem> {
         match &self.state {
-            State::Unlocked { items, .. } => items
-                .iter()
-                .find(|i| &i.summary.id == id)
-                .map(|i| i.to_draft())
+            State::Unlocked {
+                ciphers,
+                user_key,
+                org_keys,
+                ..
+            } => reveal_cipher(ciphers, &id.0, user_key, org_keys)
                 .ok_or_else(|| CoreError::ItemNotFound(id.0.clone())),
             _ => Err(CoreError::Locked),
         }
+    }
+
+    async fn get_item(&self, id: &ItemId) -> CoreResult<bward_core::ItemDraft> {
+        self.reveal_item(id).await.map(|i| i.to_draft())
     }
 
     async fn create_item(&mut self, draft: &bward_core::ItemDraft) -> CoreResult<()> {
