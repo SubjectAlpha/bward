@@ -18,7 +18,24 @@ impl ApiClient {
                 body,
             });
         }
-        let body: SyncResponse = resp.json().await?;
+        // Read raw bytes (reqwest transparently decompresses gzip/br/deflate/zstd)
+        // then parse, so a shape mismatch surfaces as a precise serde error with
+        // the offending field rather than a generic body-read failure.
+        let encoding = resp
+            .headers()
+            .get(reqwest::header::CONTENT_ENCODING)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("identity")
+            .to_string();
+        let raw = resp.bytes().await?;
+        let body: SyncResponse = serde_json::from_slice(&raw).map_err(|e| {
+            tracing::warn!(
+                target: "bward::debug",
+                "sync parse failed (content-encoding={encoding}, {} bytes): {e}",
+                raw.len()
+            );
+            ApiError::BadResponseShape(e)
+        })?;
         Ok(body)
     }
 }
