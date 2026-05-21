@@ -39,7 +39,8 @@ async fn login_then_mfa_then_sync_against_wiremock() {
         .and(path("/identity/connect/token"))
         .respond_with(ResponseTemplate::new(400).set_body_json(json!({
             "error": "invalid_grant",
-            "TwoFactorProviders": { "0": {} }
+            "TwoFactorProviders": ["0"],
+            "TwoFactorProviders2": { "0": {} }
         })))
         .expect(1)
         .mount_as_scoped(&server)

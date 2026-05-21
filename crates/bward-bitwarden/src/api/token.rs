@@ -145,8 +145,15 @@ struct TokenError {
     error: String,
     #[serde(rename = "ErrorModel", default)]
     error_model: Option<ErrorModel>,
+    // Bitwarden sends the available 2FA providers two ways: `TwoFactorProviders`
+    // is an array of provider-id strings (["0"]) and `TwoFactorProviders2` is a
+    // map of id -> provider details ({"0":{}}). We read the map when present and
+    // fall back to the array. (Typing the array as a map made the whole error
+    // body fail to deserialize, so 2FA challenges fell through to a generic 400.)
+    #[serde(rename = "TwoFactorProviders2", default)]
+    two_factor_providers2: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(rename = "TwoFactorProviders", default)]
-    two_factor_providers: Option<serde_json::Map<String, serde_json::Value>>,
+    two_factor_provider_ids: Option<Vec<String>>,
     #[serde(rename = "CaptchaBypassToken", default)]
     captcha_bypass_token: Option<String>,
     #[serde(rename = "HCaptcha_SiteKey", default)]
@@ -266,12 +273,16 @@ impl ApiClient {
             if err.hcaptcha_site_key.is_some() {
                 return Err(ApiError::CaptchaRequired);
             }
-            if let Some(providers_map) = err.two_factor_providers {
-                let providers: Vec<MfaProvider> = providers_map
-                    .keys()
-                    .filter_map(|k| k.parse::<u8>().ok())
-                    .map(MfaProvider::from_id)
-                    .collect();
+            let mfa_providers: Option<Vec<MfaProvider>> = err
+                .two_factor_providers2
+                .as_ref()
+                .map(|m| collect_providers(m.keys().map(String::as_str)))
+                .or_else(|| {
+                    err.two_factor_provider_ids
+                        .as_ref()
+                        .map(|ids| collect_providers(ids.iter().map(String::as_str)))
+                });
+            if let Some(providers) = mfa_providers {
                 return Ok(LoginOutcome::MfaRequired {
                     providers,
                     captcha_required: err.captcha_bypass_token.is_some(),
@@ -300,6 +311,14 @@ impl ApiClient {
             body,
         })
     }
+}
+
+/// Parse provider-id strings (e.g. "0", "1") into `MfaProvider`s, dropping any
+/// non-numeric keys.
+fn collect_providers<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<MfaProvider> {
+    ids.filter_map(|k| k.parse::<u8>().ok())
+        .map(MfaProvider::from_id)
+        .collect()
 }
 
 fn now_unix() -> u64 {

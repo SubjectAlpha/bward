@@ -47,7 +47,9 @@ async fn login_mfa_required_returns_providers() {
         .and(path("/identity/connect/token"))
         .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
             "error": "invalid_grant",
-            "TwoFactorProviders": { "0": {}, "1": {} }
+            // Real Bitwarden shape: array of ids + detail map.
+            "TwoFactorProviders": ["0", "1"],
+            "TwoFactorProviders2": { "0": {}, "1": {} }
         })))
         .mount(&server)
         .await;
@@ -63,6 +65,29 @@ async fn login_mfa_required_returns_providers() {
             assert!(providers.contains(&MfaProvider::Email));
             assert!(!captcha_required);
             assert!(captcha_bypass_token.is_none());
+        }
+        other => panic!("expected MfaRequired, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn login_mfa_required_array_only_fallback() {
+    // Defensive: if only the array form is present (no TwoFactorProviders2), we
+    // still recognize the challenge.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/identity/connect/token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+            "TwoFactorProviders": ["0"]
+        })))
+        .mount(&server)
+        .await;
+
+    let client = ApiClient::new(&server.uri(), "uuid".into()).unwrap();
+    match client.login_password(req()).await.unwrap() {
+        LoginOutcome::MfaRequired { providers, .. } => {
+            assert!(providers.contains(&MfaProvider::Authenticator));
         }
         other => panic!("expected MfaRequired, got {other:?}"),
     }
@@ -139,7 +164,8 @@ async fn submit_mfa_wrong_code_returns_mfa_error() {
         .and(path("/identity/connect/token"))
         .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
             "error": "invalid_grant",
-            "TwoFactorProviders": { "0": {} }
+            "TwoFactorProviders": ["0"],
+            "TwoFactorProviders2": { "0": {} }
         })))
         .mount(&server)
         .await;
