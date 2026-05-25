@@ -69,6 +69,8 @@ pub struct VaultItemSummary {
     pub org: Option<OrgId>,
     pub has_totp: bool,
     #[serde(default)]
+    pub has_notes: bool,
+    #[serde(default)]
     pub favorite: bool,
     #[serde(default)]
     pub deleted: bool,
@@ -233,6 +235,7 @@ mod draft_tests {
                 folder: Some(FolderId("f1".into())),
                 org: None,
                 has_totp: true,
+                has_notes: true,
                 favorite: true,
                 deleted: false,
             },
@@ -272,6 +275,7 @@ mod draft_tests {
                 folder: None,
                 org: None,
                 has_totp: false,
+                has_notes: true,
                 favorite: false,
                 deleted: false,
             },
@@ -355,6 +359,7 @@ mod tests {
             folder: None,
             org: None,
             has_totp: true,
+            has_notes: false,
             favorite: false,
             deleted: false,
         };

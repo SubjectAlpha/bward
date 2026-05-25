@@ -237,13 +237,14 @@ fn org_cipher_without_matching_key_is_skipped() {
 }
 
 #[test]
-fn cipher_with_per_cipher_key_is_skipped() {
+fn cipher_with_undecryptable_per_cipher_key_is_skipped() {
     let user = fixture_user_key();
     let iv = [0u8; 16];
     let mut cipher = make_cipher(
         CipherType::Login,
         encrypt_type2(&user.enc, &user.mac, iv, b"x"),
     );
+    // Not a parseable EncString → the cipher key can't be unwrapped → skip.
     cipher.key = Some("2.percipherkey".into());
     cipher.login = Some(LoginItem {
         username: None,
@@ -258,6 +259,116 @@ fn cipher_with_per_cipher_key_is_skipped() {
     sync.ciphers.push(cipher);
     let decrypted = convert(&sync, &user, &HashMap::new());
     assert_eq!(decrypted.items.len(), 0);
+}
+
+/// A 64-byte per-cipher key wrapped under the user key, with all fields
+/// encrypted under that per-cipher key — Bitwarden's "cipher key encryption".
+#[test]
+fn cipher_with_valid_per_cipher_key_decrypts() {
+    let user = fixture_user_key();
+    let iv = [0x33u8; 16];
+
+    // The per-cipher key: 32 bytes enc + 32 bytes mac.
+    let cipher_enc = EncKey::from_bytes([0x44u8; 32]);
+    let cipher_mac = MacKey::from_bytes([0x55u8; 32]);
+    let mut key_bytes = [0u8; 64];
+    key_bytes[..32].copy_from_slice(&[0x44u8; 32]);
+    key_bytes[32..].copy_from_slice(&[0x55u8; 32]);
+
+    // The cipher's `key` is the 64-byte key wrapped under the *user* key.
+    let wrapped_key = encrypt_type2(&user.enc, &user.mac, iv, &key_bytes);
+
+    // Every field is encrypted under the *per-cipher* key.
+    let mut cipher = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&cipher_enc, &cipher_mac, iv, b"Cloudflare"),
+    );
+    cipher.key = Some(wrapped_key);
+    cipher.notes = Some(encrypt_type2(&cipher_enc, &cipher_mac, iv, b"backup codes"));
+    cipher.login = Some(LoginItem {
+        username: Some(encrypt_type2(&cipher_enc, &cipher_mac, iv, b"admin@corp")),
+        password: Some(encrypt_type2(&cipher_enc, &cipher_mac, iv, b"s3cret")),
+        password_revision_date: None,
+        totp: None,
+        uris: vec![LoginUri {
+            uri: Some(encrypt_type2(
+                &cipher_enc,
+                &cipher_mac,
+                iv,
+                b"https://dash.cloudflare.com",
+            )),
+            match_kind: None,
+            uri_checksum: None,
+        }],
+        autofill_on_page_load: None,
+        fido2_credentials: vec![],
+    });
+    let mut sync = empty_sync(empty_profile());
+    sync.ciphers.push(cipher);
+    let decrypted = convert(&sync, &user, &HashMap::new());
+
+    assert_eq!(decrypted.items.len(), 1);
+    let item = &decrypted.items[0];
+    assert_eq!(item.summary.name, "Cloudflare");
+    assert_eq!(item.notes.as_deref(), Some("backup codes"));
+    assert!(item.summary.has_notes);
+    match &item.data {
+        VaultItemData::Login(l) => {
+            assert_eq!(l.username.as_deref(), Some("admin@corp"));
+            assert_eq!(l.password.as_deref(), Some("s3cret"));
+            assert_eq!(l.uris, vec!["https://dash.cloudflare.com".to_string()]);
+        }
+        other => panic!("expected login, got {other:?}"),
+    }
+}
+
+/// The reported bug: two items with the *same name*, one using a per-cipher
+/// key and one not, must both survive the sync.
+#[test]
+fn same_named_ciphers_with_and_without_cipher_key_both_appear() {
+    let user = fixture_user_key();
+    let iv = [0x33u8; 16];
+
+    let empty_login = || {
+        Some(LoginItem {
+            username: None,
+            password: None,
+            password_revision_date: None,
+            totp: None,
+            uris: vec![],
+            autofill_on_page_load: None,
+            fido2_credentials: vec![],
+        })
+    };
+
+    // Plain item (no cipher key), name "Cloudflare".
+    let mut plain = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&user.enc, &user.mac, iv, b"Cloudflare"),
+    );
+    plain.login = empty_login();
+
+    // Cipher-key item, also named "Cloudflare".
+    let cipher_enc = EncKey::from_bytes([0x44u8; 32]);
+    let cipher_mac = MacKey::from_bytes([0x55u8; 32]);
+    let mut key_bytes = [0u8; 64];
+    key_bytes[..32].copy_from_slice(&[0x44u8; 32]);
+    key_bytes[32..].copy_from_slice(&[0x55u8; 32]);
+    let mut keyed = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&cipher_enc, &cipher_mac, iv, b"Cloudflare"),
+    );
+    keyed.id = "c2".into();
+    keyed.key = Some(encrypt_type2(&user.enc, &user.mac, iv, &key_bytes));
+    keyed.login = empty_login();
+
+    let mut sync = empty_sync(empty_profile());
+    sync.ciphers.push(plain);
+    sync.ciphers.push(keyed);
+    let decrypted = convert(&sync, &user, &HashMap::new());
+
+    assert_eq!(decrypted.items.len(), 2);
+    assert!(decrypted.items.iter().all(|i| i.summary.name == "Cloudflare"));
 }
 
 #[test]

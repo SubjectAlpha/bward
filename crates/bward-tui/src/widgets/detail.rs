@@ -54,7 +54,7 @@ pub struct TotpDisplay {
 /// Ordered list of copyable fields for `item`, as (label, key). Only fields
 /// that exist on the item and are fetchable are included.
 pub fn copyable_fields(item: &VaultItemSummary) -> Vec<(&'static str, FieldKey)> {
-    match item.kind {
+    let mut v = match item.kind {
         ItemKind::Login => {
             let mut v = Vec::new();
             if item.username.is_some() {
@@ -74,13 +74,19 @@ pub fn copyable_fields(item: &VaultItemSummary) -> Vec<(&'static str, FieldKey)>
             ("Expiry", FieldKey::CardExpiry),
             ("CVV", FieldKey::CardCvv),
         ],
-        ItemKind::Note => vec![("Notes", FieldKey::Notes)],
+        // A secure note's body is its primary (and only) field.
+        ItemKind::Note => return vec![("Notes", FieldKey::Notes)],
         ItemKind::Identity => vec![
             ("Email", FieldKey::IdentityEmail),
             ("Phone", FieldKey::IdentityPhone),
             ("Address", FieldKey::IdentityAddress),
         ],
+    };
+    // Any non-note item may carry a side "notes" field; surface it last.
+    if item.has_notes {
+        v.push(("Notes", FieldKey::Notes));
     }
+    v
 }
 
 /// Display string for a field: revealed/cached secret, or a masked placeholder.
@@ -101,6 +107,19 @@ fn display_value(key: &FieldKey, item: &VaultItemSummary, state: &DetailState) -
         FieldKey::Password | FieldKey::CardCvv => match (cached, state.revealed) {
             (Some(s), true) => s.to_string(),
             _ => "••••••••".into(),
+        },
+        // Notes are reveal-gated like other secrets; show the first line only
+        // (with an ellipsis when the note has more), full text via copy.
+        FieldKey::Notes => match (cached, state.revealed) {
+            (Some(s), true) => {
+                let first = s.lines().next().unwrap_or("");
+                if s.lines().nth(1).is_some() {
+                    format!("{first} …")
+                } else {
+                    first.to_string()
+                }
+            }
+            _ => "•••••• (Space to reveal)".into(),
         },
         // Non-secret-by-reveal fields: show cached value or a placeholder.
         _ => match cached {
@@ -175,6 +194,7 @@ mod tests {
             folder: None,
             org: None,
             has_totp: totp,
+            has_notes: false,
             favorite: false,
             deleted: false,
         }
@@ -203,6 +223,47 @@ mod tests {
         assert_eq!(
             f.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
             vec!["Username", "Password", "TOTP", "URI"]
+        );
+    }
+
+    #[test]
+    fn notes_field_appended_to_login_when_present() {
+        let mut item = login(Some("u"), false, Some("h"));
+        item.has_notes = true;
+        let f = copyable_fields(&item);
+        assert_eq!(
+            f.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
+            vec!["Username", "Password", "URI", "Notes"]
+        );
+        assert!(matches!(f.last(), Some(("Notes", FieldKey::Notes))));
+    }
+
+    #[test]
+    fn notes_field_absent_when_item_has_no_notes() {
+        let item = login(Some("u"), false, Some("h"));
+        let f = copyable_fields(&item);
+        assert!(!f.iter().any(|(l, _)| *l == "Notes"));
+    }
+
+    #[test]
+    fn notes_masked_until_revealed_then_shows_first_line() {
+        let mut item = login(None, false, None);
+        item.has_notes = true;
+        let mut state = DetailState::default();
+        state.cached_secrets.insert(
+            FieldKey::Notes,
+            Zeroizing::new("line one\nline two".to_string()),
+        );
+        // Cached but not revealed → masked.
+        assert_eq!(
+            display_value(&FieldKey::Notes, &item, &state),
+            "•••••• (Space to reveal)"
+        );
+        // Revealed → first line with an ellipsis (more lines follow).
+        state.revealed = true;
+        assert_eq!(
+            display_value(&FieldKey::Notes, &item, &state),
+            "line one …"
         );
     }
 

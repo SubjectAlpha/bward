@@ -546,7 +546,12 @@ async fn handle_main<B: Backend>(
         match key.code {
             Char('j') | Down => state.detail_down(),
             Char('k') | Up => state.detail_up(),
-            Char(' ') => state.detail.revealed = !state.detail.revealed,
+            Char(' ') => {
+                state.detail.revealed = !state.detail.revealed;
+                if state.detail.revealed {
+                    reveal_secrets(state, ui).await?;
+                }
+            }
             Char('c') => {
                 if let Some(key) = state.selected_item().and_then(|item| {
                     crate::widgets::detail::copyable_fields(item)
@@ -595,45 +600,7 @@ async fn handle_main<B: Backend>(
         Char(' ') => {
             state.detail.revealed = !state.detail.revealed;
             if state.detail.revealed {
-                if let Some(item) = state.selected_item() {
-                    let field_pair = match item.kind {
-                        bward_core::ItemKind::Login => Some((FieldKey::Password, Field::Password)),
-                        bward_core::ItemKind::Card => {
-                            Some((FieldKey::CardNumber, Field::CardNumber))
-                        }
-                        _ => None,
-                    };
-                    if let Some((fk, f)) = field_pair {
-                        let id = item.id.clone();
-                        // Not the entry API: the IPC fetch (.await) sits between
-                        // the vacancy check and the insert, so an Entry would
-                        // have to hold a &mut borrow of the map across the await.
-                        #[allow(clippy::map_entry)]
-                        if !state.detail.cached_secrets.contains_key(&fk) {
-                            let resp = ui
-                                .request(
-                                    &Request::GetSecret {
-                                        item_id: id,
-                                        field: f,
-                                    },
-                                    "Fetching…",
-                                )
-                                .await?;
-                            match resp {
-                                Response::Secret(s) => {
-                                    state
-                                        .detail
-                                        .cached_secrets
-                                        .insert(fk, zeroize::Zeroizing::new(s));
-                                }
-                                Response::Error(e) => {
-                                    state.toast = Some(Toast::error(format!("fetch: {e}")))
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                }
+                reveal_secrets(state, ui).await?;
             }
             Ok(Transition::Stay)
         }
@@ -819,6 +786,49 @@ async fn copy_field<B: Backend>(
         .copy(&value, Targets::BOTH)
         .map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
     state.toast = Some(Toast::info(format!("copied {label}")));
+    Ok(())
+}
+
+/// Fetch and cache the selected item's reveal-gated secrets (password / card
+/// number, plus notes when present) so toggling reveal shows them inline.
+/// Already-cached fields are skipped; fetch errors surface as a toast.
+async fn reveal_secrets<B: Backend>(state: &mut MainState, ui: &mut Ui<'_, B>) -> Result<()> {
+    let Some(item) = state.selected_item().cloned() else {
+        return Ok(());
+    };
+    let mut targets: Vec<(FieldKey, Field)> = Vec::new();
+    match item.kind {
+        bward_core::ItemKind::Login => targets.push((FieldKey::Password, Field::Password)),
+        bward_core::ItemKind::Card => targets.push((FieldKey::CardNumber, Field::CardNumber)),
+        _ => {}
+    }
+    if item.has_notes || item.kind == bward_core::ItemKind::Note {
+        targets.push((FieldKey::Notes, Field::NoteBody));
+    }
+    for (fk, f) in targets {
+        if state.detail.cached_secrets.contains_key(&fk) {
+            continue;
+        }
+        let resp = ui
+            .request(
+                &Request::GetSecret {
+                    item_id: item.id.clone(),
+                    field: f,
+                },
+                "Fetching…",
+            )
+            .await?;
+        match resp {
+            Response::Secret(s) => {
+                state
+                    .detail
+                    .cached_secrets
+                    .insert(fk, zeroize::Zeroizing::new(s));
+            }
+            Response::Error(e) => state.toast = Some(Toast::error(format!("fetch: {e}"))),
+            _ => {}
+        }
+    }
     Ok(())
 }
 

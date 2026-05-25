@@ -122,6 +122,33 @@ impl StretchedKey {
     pub fn new(enc: EncKey, mac: MacKey) -> Self {
         Self { enc, mac }
     }
+
+    /// Split a 64-byte buffer into `EncKey` + `MacKey`. Used to build a
+    /// per-cipher key after unwrapping a cipher's `key` field (Bitwarden's
+    /// "cipher key encryption").
+    pub fn from_64(buf: [u8; 64]) -> Self {
+        let mut enc = [0u8; 32];
+        let mut mac = [0u8; 32];
+        enc.copy_from_slice(&buf[..32]);
+        mac.copy_from_slice(&buf[32..]);
+        Self {
+            enc: EncKey(enc),
+            mac: MacKey(mac),
+        }
+    }
+
+    /// Build from a slice of unknown length, rejecting anything but 64 bytes.
+    pub fn try_from_slice(buf: &[u8]) -> Result<Self, CryptoError> {
+        if buf.len() != 64 {
+            return Err(CryptoError::InvalidKeyLength {
+                expected: 64,
+                got: buf.len(),
+            });
+        }
+        let mut a = [0u8; 64];
+        a.copy_from_slice(buf);
+        Ok(Self::from_64(a))
+    }
 }
 
 #[cfg(test)]

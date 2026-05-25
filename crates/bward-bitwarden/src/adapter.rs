@@ -78,23 +78,43 @@ fn decrypt_string_with(key: &StretchedKey, s: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn decrypt_string_with_org(key: &OrgKey, s: &str) -> Option<String> {
-    let parsed = EncString::parse(s).ok()?;
-    let bytes = parsed.decrypt_with_org(key).ok()?;
-    String::from_utf8(bytes).ok()
+/// Resolves which key decrypts a cipher's individual fields. For a cipher that
+/// uses "cipher key encryption", every field (name, notes, login fields, …) is
+/// encrypted under a per-cipher symmetric key; otherwise the user key (personal
+/// ciphers) or org key (org-scoped ciphers) decrypts fields directly.
+enum FieldKey<'a> {
+    User(&'a StretchedKey),
+    Org(&'a OrgKey),
+    Cipher(StretchedKey),
 }
 
-fn decrypt_field(
-    s: &Option<String>,
+impl FieldKey<'_> {
+    fn decrypt(&self, s: &Option<String>) -> Option<String> {
+        let s = s.as_deref()?;
+        let parsed = EncString::parse(s).ok()?;
+        let bytes = match self {
+            FieldKey::User(k) => parsed.decrypt_symmetric(k).ok()?,
+            FieldKey::Cipher(k) => parsed.decrypt_symmetric(k).ok()?,
+            FieldKey::Org(k) => parsed.decrypt_with_org(k).ok()?,
+        };
+        String::from_utf8(bytes).ok()
+    }
+}
+
+/// Unwrap a cipher's `key` (its per-cipher symmetric key, wrapped under the
+/// user or org key) into a [`StretchedKey`]. Returns `None` if the wrapped key
+/// can't be parsed/decrypted or isn't the expected 64 bytes.
+fn unwrap_cipher_key(
+    wrapped: &str,
     user_key: &StretchedKey,
     org_key: Option<&OrgKey>,
-) -> Option<String> {
-    let s = s.as_deref()?;
-    if let Some(ok) = org_key {
-        decrypt_string_with_org(ok, s)
-    } else {
-        decrypt_string_with(user_key, s)
-    }
+) -> Option<StretchedKey> {
+    let parsed = EncString::parse(wrapped).ok()?;
+    let raw = match org_key {
+        Some(ok) => parsed.decrypt_with_org(ok).ok()?,
+        None => parsed.decrypt_symmetric(user_key).ok()?,
+    };
+    StretchedKey::try_from_slice(&raw).ok()
 }
 
 fn decrypt_folder(
@@ -121,14 +141,6 @@ fn decrypt_cipher(
     user_key: &StretchedKey,
     org_keys: &HashMap<OrgId, OrgKey>,
 ) -> Option<VaultItem> {
-    if cipher.key.is_some() {
-        warn!(
-            "cipher {} uses per-cipher key (Plan D); skipping",
-            cipher.id
-        );
-        return None;
-    }
-
     let org_key: Option<&OrgKey> = cipher
         .organization_id
         .as_ref()
@@ -138,21 +150,38 @@ fn decrypt_cipher(
         return None;
     }
 
-    let name = decrypt_field(&Some(cipher.name.clone()), user_key, org_key)?;
-    let notes = decrypt_field(&cipher.notes, user_key, org_key);
+    // "Cipher key encryption": when present, the cipher's own key (wrapped
+    // under the user/org key) decrypts every field. Otherwise fields are
+    // decrypted directly with the user/org key.
+    let fk = match &cipher.key {
+        Some(wrapped) => match unwrap_cipher_key(wrapped, user_key, org_key) {
+            Some(k) => FieldKey::Cipher(k),
+            None => {
+                warn!("cipher {} has an undecryptable cipher key; skipping", cipher.id);
+                return None;
+            }
+        },
+        None => match org_key {
+            Some(ok) => FieldKey::Org(ok),
+            None => FieldKey::User(user_key),
+        },
+    };
+
+    let name = fk.decrypt(&Some(cipher.name.clone()))?;
+    let notes = fk.decrypt(&cipher.notes);
 
     let (kind, data) = match cipher.kind {
         CipherType::Login => {
             let login = cipher.login.as_ref()?;
-            let totp_secret = decrypt_field(&login.totp, user_key, org_key);
+            let totp_secret = fk.decrypt(&login.totp);
             let uris = login
                 .uris
                 .iter()
-                .filter_map(|u| decrypt_field(&u.uri, user_key, org_key))
+                .filter_map(|u| fk.decrypt(&u.uri))
                 .collect();
             let data = VaultItemData::Login(DomainLogin {
-                username: decrypt_field(&login.username, user_key, org_key),
-                password: decrypt_field(&login.password, user_key, org_key),
+                username: fk.decrypt(&login.username),
+                password: fk.decrypt(&login.password),
                 totp_secret,
                 uris,
             });
@@ -165,27 +194,27 @@ fn decrypt_cipher(
         CipherType::Card => {
             let card = cipher.card.as_ref();
             let data = VaultItemData::Card(DomainCard {
-                cardholder: card.and_then(|c| decrypt_field(&c.cardholder_name, user_key, org_key)),
-                number: card.and_then(|c| decrypt_field(&c.number, user_key, org_key)),
-                brand: card.and_then(|c| decrypt_field(&c.brand, user_key, org_key)),
-                exp_month: card.and_then(|c| decrypt_field(&c.exp_month, user_key, org_key)),
-                exp_year: card.and_then(|c| decrypt_field(&c.exp_year, user_key, org_key)),
-                cvv: card.and_then(|c| decrypt_field(&c.code, user_key, org_key)),
+                cardholder: card.and_then(|c| fk.decrypt(&c.cardholder_name)),
+                number: card.and_then(|c| fk.decrypt(&c.number)),
+                brand: card.and_then(|c| fk.decrypt(&c.brand)),
+                exp_month: card.and_then(|c| fk.decrypt(&c.exp_month)),
+                exp_year: card.and_then(|c| fk.decrypt(&c.exp_year)),
+                cvv: card.and_then(|c| fk.decrypt(&c.code)),
             });
             (ItemKind::Card, data)
         }
         CipherType::Identity => {
             let id = cipher.identity.as_ref();
             let data = VaultItemData::Identity(DomainIdentity {
-                title: id.and_then(|i| decrypt_field(&i.title, user_key, org_key)),
-                first_name: id.and_then(|i| decrypt_field(&i.first_name, user_key, org_key)),
-                last_name: id.and_then(|i| decrypt_field(&i.last_name, user_key, org_key)),
-                email: id.and_then(|i| decrypt_field(&i.email, user_key, org_key)),
-                phone: id.and_then(|i| decrypt_field(&i.phone, user_key, org_key)),
+                title: id.and_then(|i| fk.decrypt(&i.title)),
+                first_name: id.and_then(|i| fk.decrypt(&i.first_name)),
+                last_name: id.and_then(|i| fk.decrypt(&i.last_name)),
+                email: id.and_then(|i| fk.decrypt(&i.email)),
+                phone: id.and_then(|i| fk.decrypt(&i.phone)),
                 address: id.and_then(|i| {
                     let parts: Vec<String> = [&i.address1, &i.address2, &i.address3]
                         .iter()
-                        .filter_map(|f| decrypt_field(f, user_key, org_key))
+                        .filter_map(|f| fk.decrypt(f))
                         .collect();
                     if parts.is_empty() {
                         None
@@ -210,6 +239,9 @@ fn decrypt_cipher(
         _ => (None, None),
     };
     let has_totp = matches!(&data, VaultItemData::Login(l) if l.totp_secret.is_some());
+    // Secure notes carry their body in `data`, not `notes`; the dedicated Note
+    // detail field already covers them, so only flag the side `notes` field here.
+    let has_notes = notes.as_deref().is_some_and(|n| !n.is_empty());
 
     let summary = VaultItemSummary {
         id: ItemId(cipher.id.clone()),
@@ -220,6 +252,7 @@ fn decrypt_cipher(
         folder: cipher.folder_id.as_ref().map(|s| FolderId(s.clone())),
         org: cipher.organization_id.as_ref().map(|s| OrgId(s.clone())),
         has_totp,
+        has_notes,
         favorite: cipher.favorite,
         deleted: cipher.deleted_date.is_some(),
     };

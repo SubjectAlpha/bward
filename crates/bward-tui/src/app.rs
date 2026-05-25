@@ -233,6 +233,7 @@ mod tests {
             folder: None,
             org: org.map(|o| bward_core::OrgId(o.into())),
             has_totp: false,
+            has_notes: false,
             favorite: false,
             deleted: false,
         }
