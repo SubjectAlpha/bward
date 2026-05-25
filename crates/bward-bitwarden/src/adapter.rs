@@ -9,9 +9,10 @@
 use std::collections::HashMap;
 
 use bward_core::{
-    CardItem as DomainCard, Folder as DomainFolder, FolderId, IdentityItem as DomainIdentity,
-    ItemDraft, ItemId, ItemKind, LoginItem as DomainLogin, NoteItem as DomainNote, OrgId,
-    Organization as DomainOrg, VaultItem, VaultItemData, VaultItemSummary,
+    CardItem as DomainCard, CustomField, Folder as DomainFolder, FolderId,
+    IdentityItem as DomainIdentity, ItemDraft, ItemId, ItemKind, LoginItem as DomainLogin,
+    NoteItem as DomainNote, OrgId, Organization as DomainOrg, VaultItem, VaultItemData,
+    VaultItemSummary,
 };
 use tracing::{debug, warn};
 
@@ -257,6 +258,28 @@ fn decrypt_cipher(
     // detail field already covers them, so only flag the side `notes` field here.
     let has_notes = notes.as_deref().is_some_and(|n| !n.is_empty());
 
+    // Custom fields. Type 3 (linked) has no inline value — skip it. Hidden
+    // fields (type 1) keep their value off the summary; the full value lives on
+    // the VaultItem and is fetched on demand.
+    let custom_fields: Vec<CustomField> = cipher
+        .fields
+        .iter()
+        .filter(|f| f.kind != 3)
+        .map(|f| CustomField {
+            name: fk.decrypt(&f.name).unwrap_or_default(),
+            value: fk.decrypt(&f.value),
+            hidden: f.kind == 1,
+        })
+        .collect();
+    let summary_fields: Vec<CustomField> = custom_fields
+        .iter()
+        .map(|f| CustomField {
+            name: f.name.clone(),
+            value: if f.hidden { None } else { f.value.clone() },
+            hidden: f.hidden,
+        })
+        .collect();
+
     let summary = VaultItemSummary {
         id: ItemId(cipher.id.clone()),
         name: name.clone(),
@@ -268,6 +291,7 @@ fn decrypt_cipher(
         org: cipher.organization_id.as_ref().map(|s| OrgId(s.clone())),
         has_totp,
         has_notes,
+        custom_fields: summary_fields,
         favorite: cipher.favorite,
         deleted: cipher.deleted_date.is_some(),
     };
@@ -276,6 +300,7 @@ fn decrypt_cipher(
         summary,
         data,
         notes,
+        custom_fields,
     })
 }
 

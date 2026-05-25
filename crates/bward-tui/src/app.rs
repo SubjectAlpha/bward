@@ -235,6 +235,7 @@ mod tests {
             org: org.map(|o| bward_core::OrgId(o.into())),
             has_totp: false,
             has_notes: false,
+            custom_fields: vec![],
             favorite: false,
             deleted: false,
         }

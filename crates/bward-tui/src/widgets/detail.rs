@@ -31,6 +31,8 @@ pub enum FieldKey {
     IdentityTitle,
     IdentityFirstName,
     IdentityLastName,
+    /// Index into the item's custom fields.
+    CustomField(usize),
 }
 
 #[derive(Debug, Default)]
@@ -53,8 +55,8 @@ pub struct TotpDisplay {
 
 /// Ordered list of copyable fields for `item`, as (label, key). Only fields
 /// that exist on the item and are fetchable are included.
-pub fn copyable_fields(item: &VaultItemSummary) -> Vec<(&'static str, FieldKey)> {
-    let mut v = match item.kind {
+pub fn copyable_fields(item: &VaultItemSummary) -> Vec<(String, FieldKey)> {
+    let fixed: Vec<(&'static str, FieldKey)> = match item.kind {
         ItemKind::Login => {
             let mut v = Vec::new();
             if item.username.is_some() {
@@ -74,17 +76,29 @@ pub fn copyable_fields(item: &VaultItemSummary) -> Vec<(&'static str, FieldKey)>
             ("Expiry", FieldKey::CardExpiry),
             ("CVV", FieldKey::CardCvv),
         ],
-        // A secure note's body is its primary (and only) field.
-        ItemKind::Note => return vec![("Notes", FieldKey::Notes)],
+        // A secure note's body is its primary field.
+        ItemKind::Note => vec![("Notes", FieldKey::Notes)],
         ItemKind::Identity => vec![
             ("Email", FieldKey::IdentityEmail),
             ("Phone", FieldKey::IdentityPhone),
             ("Address", FieldKey::IdentityAddress),
         ],
     };
-    // Any non-note item may carry a side "notes" field; surface it last.
-    if item.has_notes {
-        v.push(("Notes", FieldKey::Notes));
+    let mut v: Vec<(String, FieldKey)> =
+        fixed.into_iter().map(|(l, k)| (l.to_string(), k)).collect();
+
+    // Custom fields (any kind), labeled by their name.
+    for (i, cf) in item.custom_fields.iter().enumerate() {
+        let label = if cf.name.is_empty() {
+            format!("Field {}", i + 1)
+        } else {
+            cf.name.clone()
+        };
+        v.push((label, FieldKey::CustomField(i)));
+    }
+    // Non-note kinds carry a side "notes" field; surface it last.
+    if item.kind != ItemKind::Note && item.has_notes {
+        v.push(("Notes".to_string(), FieldKey::Notes));
     }
     v
 }
@@ -120,6 +134,16 @@ fn display_value(key: &FieldKey, item: &VaultItemSummary, state: &DetailState) -
                 }
             }
             _ => "•••••• (Space to reveal)".into(),
+        },
+        // Custom fields: hidden ones are reveal-gated like passwords; text
+        // ones carry their value inline on the summary.
+        FieldKey::CustomField(i) => match item.custom_fields.get(*i) {
+            Some(f) if f.hidden => match (cached, state.revealed) {
+                (Some(s), true) => s.to_string(),
+                _ => "••••••••".into(),
+            },
+            Some(f) => f.value.clone().unwrap_or_default(),
+            None => String::new(),
         },
         // Non-secret-by-reveal fields: show cached value or a placeholder.
         _ => match cached {
@@ -196,6 +220,7 @@ mod tests {
             org: None,
             has_totp: totp,
             has_notes: false,
+            custom_fields: vec![],
             favorite: false,
             deleted: false,
         }
@@ -217,12 +242,12 @@ mod tests {
     fn login_copyable_fields_skip_absent() {
         let f = copyable_fields(&login(None, false, None));
         assert_eq!(
-            f.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
+            f.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(),
             vec!["Password"]
         );
         let f = copyable_fields(&login(Some("u"), true, Some("h")));
         assert_eq!(
-            f.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
+            f.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(),
             vec!["Username", "Password", "TOTP", "URI"]
         );
     }
@@ -232,7 +257,7 @@ mod tests {
         let mut item = login(Some("u"), false, Some("a.example.com"));
         item.uri_hosts = vec!["a.example.com".into(), "b.example.com".into()];
         let f = copyable_fields(&item);
-        let uris: Vec<_> = f.iter().filter(|(l, _)| *l == "URI").collect();
+        let uris: Vec<_> = f.iter().filter(|(l, _)| l == "URI").collect();
         assert_eq!(uris.len(), 2);
         assert_eq!(uris[0].1, FieldKey::Uri(0));
         assert_eq!(uris[1].1, FieldKey::Uri(1));
@@ -247,17 +272,56 @@ mod tests {
         item.has_notes = true;
         let f = copyable_fields(&item);
         assert_eq!(
-            f.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
+            f.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(),
             vec!["Username", "Password", "URI", "Notes"]
         );
-        assert!(matches!(f.last(), Some(("Notes", FieldKey::Notes))));
+        assert!(matches!(f.last(), Some((l, FieldKey::Notes)) if l == "Notes"));
     }
 
     #[test]
     fn notes_field_absent_when_item_has_no_notes() {
         let item = login(Some("u"), false, Some("h"));
         let f = copyable_fields(&item);
-        assert!(!f.iter().any(|(l, _)| *l == "Notes"));
+        assert!(!f.iter().any(|(l, _)| l == "Notes"));
+    }
+
+    #[test]
+    fn custom_fields_appended_text_shown_hidden_reveal_gated() {
+        use bward_core::CustomField;
+        let mut item = login(Some("u"), false, None);
+        item.custom_fields = vec![
+            CustomField {
+                name: "API Env".into(),
+                value: Some("prod".into()),
+                hidden: false,
+            },
+            CustomField {
+                name: "API Key".into(),
+                value: None, // hidden: withheld from summary
+                hidden: true,
+            },
+        ];
+        let f = copyable_fields(&item);
+        let labels: Vec<_> = f.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, vec!["Username", "Password", "API Env", "API Key"]);
+
+        let mut state = DetailState::default();
+        // Text custom field shows its value straight from the summary.
+        assert_eq!(display_value(&FieldKey::CustomField(0), &item, &state), "prod");
+        // Hidden one is masked until revealed + cached.
+        assert_eq!(
+            display_value(&FieldKey::CustomField(1), &item, &state),
+            "••••••••"
+        );
+        state.revealed = true;
+        state.cached_secrets.insert(
+            FieldKey::CustomField(1),
+            Zeroizing::new("sk-secret".to_string()),
+        );
+        assert_eq!(
+            display_value(&FieldKey::CustomField(1), &item, &state),
+            "sk-secret"
+        );
     }
 
     #[test]

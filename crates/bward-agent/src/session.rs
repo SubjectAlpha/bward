@@ -349,6 +349,12 @@ fn get_field(item: &VaultItem, field: &Field) -> Result<String, CoreError> {
             "address" => i.address.clone().ok_or_else(|| missing("address")),
             other => Err(missing(other)),
         },
+        // Custom fields can hang off any item kind, so match the field first.
+        (_, Field::CustomField(idx)) => item
+            .custom_fields
+            .get(*idx)
+            .and_then(|f| f.value.clone())
+            .ok_or_else(|| missing("custom field")),
         _ => {
             warn!("field/kind mismatch on item {}", id.0);
             Err(missing("field/kind mismatch"))

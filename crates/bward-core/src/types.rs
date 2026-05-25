@@ -58,6 +58,17 @@ pub enum ItemKind {
     Identity,
 }
 
+/// A user-defined custom field on a cipher. Used in two shapes: on
+/// [`VaultItem`] every `value` is populated; on [`VaultItemSummary`] the values
+/// of `hidden` fields are `None` (kept secret, fetched on demand) while text
+/// values are carried for direct display.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomField {
+    pub name: String,
+    pub value: Option<String>,
+    pub hidden: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VaultItemSummary {
     pub id: ItemId,
@@ -75,6 +86,10 @@ pub struct VaultItemSummary {
     pub has_totp: bool,
     #[serde(default)]
     pub has_notes: bool,
+    /// Custom-field metadata for the detail pane: names + hidden flags, with
+    /// text values inline and hidden values omitted (`value: None`).
+    #[serde(default)]
+    pub custom_fields: Vec<CustomField>,
     #[serde(default)]
     pub favorite: bool,
     #[serde(default)]
@@ -119,6 +134,9 @@ pub struct VaultItem {
     pub summary: VaultItemSummary,
     pub data: VaultItemData,
     pub notes: Option<String>,
+    /// All custom fields with values populated (including hidden ones).
+    #[serde(default)]
+    pub custom_fields: Vec<CustomField>,
 }
 
 impl VaultItem {
@@ -242,6 +260,7 @@ mod draft_tests {
                 org: None,
                 has_totp: true,
                 has_notes: true,
+                custom_fields: vec![],
                 favorite: true,
                 deleted: false,
             },
@@ -252,6 +271,7 @@ mod draft_tests {
                 uris: vec!["https://google.com".into()],
             }),
             notes: Some("n".into()),
+            custom_fields: vec![],
         };
         let d = item.to_draft();
         assert_eq!(d.name, "Google");
@@ -283,6 +303,7 @@ mod draft_tests {
                 org: None,
                 has_totp: false,
                 has_notes: true,
+                custom_fields: vec![],
                 favorite: false,
                 deleted: false,
             },
@@ -290,6 +311,7 @@ mod draft_tests {
                 body: "secret".into(),
             }),
             notes: Some("secret".into()),
+            custom_fields: vec![],
         };
         let d = item.to_draft();
         assert_eq!(d.kind, ItemKind::Note);
@@ -368,6 +390,7 @@ mod tests {
             org: None,
             has_totp: true,
             has_notes: false,
+            custom_fields: vec![],
             favorite: false,
             deleted: false,
         };

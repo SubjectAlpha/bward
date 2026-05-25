@@ -805,6 +805,12 @@ async fn reveal_secrets<B: Backend>(state: &mut MainState, ui: &mut Ui<'_, B>) -
     if item.has_notes || item.kind == bward_core::ItemKind::Note {
         targets.push((FieldKey::Notes, Field::NoteBody));
     }
+    // Hidden custom fields are reveal-gated; fetch them too.
+    for (i, cf) in item.custom_fields.iter().enumerate() {
+        if cf.hidden {
+            targets.push((FieldKey::CustomField(i), Field::CustomField(i)));
+        }
+    }
     for (fk, f) in targets {
         if state.detail.cached_secrets.contains_key(&fk) {
             continue;
@@ -964,6 +970,23 @@ async fn copy_detail_field<B: Backend>(
                 FieldKey::IdentityAddress,
                 Field::IdentityField("address".into()),
                 "address",
+            )
+            .await?
+        }
+        FieldKey::CustomField(i) => {
+            let label = state
+                .selected_item()
+                .and_then(|it| it.custom_fields.get(i))
+                .map(|f| f.name.clone())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "field".into());
+            copy_field(
+                state,
+                ui,
+                clipboard,
+                FieldKey::CustomField(i),
+                Field::CustomField(i),
+                &label,
             )
             .await?
         }

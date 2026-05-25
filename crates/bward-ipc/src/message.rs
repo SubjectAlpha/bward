@@ -11,6 +11,8 @@ pub enum Field {
     CardCvv,
     CardExpiry,
     IdentityField(String),
+    /// Index into the item's custom fields (see `VaultItem::custom_fields`).
+    CustomField(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

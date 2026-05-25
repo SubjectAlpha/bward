@@ -66,6 +66,7 @@ impl MockBackend {
                 org: None,
                 has_totp: true,
                 has_notes: false,
+                custom_fields: vec![],
                 favorite: false,
                 deleted: false,
             },
@@ -76,6 +77,7 @@ impl MockBackend {
                 uris: vec!["https://accounts.google.com".into()],
             }),
             notes: None,
+            custom_fields: vec![],
         };
 
         let github = VaultItem {
@@ -90,6 +92,18 @@ impl MockBackend {
                 org: None,
                 has_totp: false,
                 has_notes: true,
+                custom_fields: vec![
+                    CustomField {
+                        name: "Account ID".into(),
+                        value: Some("acct_12345".into()),
+                        hidden: false,
+                    },
+                    CustomField {
+                        name: "Recovery PIN".into(),
+                        value: None, // hidden: value withheld from the summary
+                        hidden: true,
+                    },
+                ],
                 favorite: false,
                 deleted: false,
             },
@@ -100,6 +114,18 @@ impl MockBackend {
                 uris: vec!["https://github.com".into()],
             }),
             notes: Some("personal access tokens live in 1password".into()),
+            custom_fields: vec![
+                CustomField {
+                    name: "Account ID".into(),
+                    value: Some("acct_12345".into()),
+                    hidden: false,
+                },
+                CustomField {
+                    name: "Recovery PIN".into(),
+                    value: Some("8675309".into()),
+                    hidden: true,
+                },
+            ],
         };
 
         let recovery = VaultItem {
@@ -114,6 +140,7 @@ impl MockBackend {
                 org: None,
                 has_totp: false,
                 has_notes: false,
+                custom_fields: vec![],
                 favorite: false,
                 deleted: false,
             },
@@ -121,6 +148,7 @@ impl MockBackend {
                 body: "1111-2222\n3333-4444\n5555-6666".into(),
             }),
             notes: None,
+            custom_fields: vec![],
         };
 
         Self {
@@ -193,11 +221,13 @@ fn draft_to_vault_item(id: ItemId, draft: &ItemDraft) -> VaultItem {
             org: draft.org.clone(),
             has_totp,
             has_notes: draft.notes.as_deref().is_some_and(|n| !n.is_empty()),
+            custom_fields: vec![],
             favorite: draft.favorite,
             deleted: false,
         },
         data,
         notes: draft.notes.clone(),
+        custom_fields: vec![],
     }
 }
 

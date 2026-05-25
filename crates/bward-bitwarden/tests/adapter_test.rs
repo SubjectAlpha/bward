@@ -7,7 +7,8 @@ use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use base64::Engine;
 use bward_bitwarden::adapter::convert;
 use bward_bitwarden::api::types::{
-    Cipher, CipherType, LoginItem, LoginUri, OrganizationProfile, Profile, SyncResponse,
+    Cipher, CipherField, CipherType, LoginItem, LoginUri, OrganizationProfile, Profile,
+    SyncResponse,
 };
 use bward_bitwarden::crypto::{EncKey, MacKey, StretchedKey};
 use bward_core::VaultItemData;
@@ -320,6 +321,65 @@ fn cipher_with_valid_per_cipher_key_decrypts() {
         }
         other => panic!("expected login, got {other:?}"),
     }
+}
+
+#[test]
+fn custom_fields_decrypt_and_hidden_value_withheld_from_summary() {
+    let user = fixture_user_key();
+    let iv = [0x33u8; 16];
+    let enc = |s: &[u8]| Some(encrypt_type2(&user.enc, &user.mac, iv, s));
+    let mut cipher = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&user.enc, &user.mac, iv, b"Site"),
+    );
+    cipher.login = Some(LoginItem {
+        username: None,
+        password: None,
+        password_revision_date: None,
+        totp: None,
+        uris: vec![],
+        autofill_on_page_load: None,
+        fido2_credentials: vec![],
+    });
+    cipher.fields = vec![
+        CipherField {
+            kind: 0, // text
+            name: enc(b"API Env"),
+            value: enc(b"prod"),
+            linked_id: None,
+        },
+        CipherField {
+            kind: 1, // hidden
+            name: enc(b"API Key"),
+            value: enc(b"sk-secret"),
+            linked_id: None,
+        },
+        CipherField {
+            kind: 3, // linked — dropped
+            name: enc(b"Owner"),
+            value: None,
+            linked_id: Some(1),
+        },
+    ];
+    let mut sync = empty_sync(empty_profile());
+    sync.ciphers.push(cipher);
+    let decrypted = convert(&sync, &user, &HashMap::new());
+    let item = &decrypted.items[0];
+
+    // Full values live on the item; the linked field is dropped.
+    assert_eq!(item.custom_fields.len(), 2);
+    assert_eq!(item.custom_fields[0].name, "API Env");
+    assert_eq!(item.custom_fields[0].value.as_deref(), Some("prod"));
+    assert!(!item.custom_fields[0].hidden);
+    assert_eq!(item.custom_fields[1].name, "API Key");
+    assert_eq!(item.custom_fields[1].value.as_deref(), Some("sk-secret"));
+    assert!(item.custom_fields[1].hidden);
+
+    // The summary keeps text values but withholds hidden ones.
+    let sf = &item.summary.custom_fields;
+    assert_eq!(sf[0].value.as_deref(), Some("prod"));
+    assert_eq!(sf[1].value, None);
+    assert!(sf[1].hidden);
 }
 
 #[test]
