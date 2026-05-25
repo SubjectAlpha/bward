@@ -81,10 +81,12 @@ impl<B: Backend> Ui<'_, B> {
                 biased;
                 res = &mut read_fut => return Ok(res?),
                 _ = ticker.tick() => {
-                    terminal.draw(|f| {
-                        base(f);
-                        widgets::spinner::render(f, frame, label);
-                    })?;
+                    terminal
+                        .draw(|f| {
+                            base(f);
+                            widgets::spinner::render(f, frame, label);
+                        })
+                        .map_err(|e| anyhow::anyhow!("draw: {e}"))?;
                     frame = frame.wrapping_add(1);
                 }
             }
@@ -212,7 +214,9 @@ async fn drive<B: Backend>(
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
         let km = ui.keymap;
-        ui.terminal.draw(|f| render_screen(f, &screen, &km))?;
+        ui.terminal
+            .draw(|f| render_screen(f, &screen, &km))
+            .map_err(|e| anyhow::anyhow!("draw: {e}"))?;
 
         tokio::select! {
             _ = tick.tick() => {
