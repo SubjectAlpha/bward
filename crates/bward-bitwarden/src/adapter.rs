@@ -102,19 +102,20 @@ impl FieldKey<'_> {
 }
 
 /// Unwrap a cipher's `key` (its per-cipher symmetric key, wrapped under the
-/// user or org key) into a [`StretchedKey`]. Returns `None` if the wrapped key
-/// can't be parsed/decrypted or isn't the expected 64 bytes.
+/// user or org key) into a [`StretchedKey`]. Returns the underlying
+/// [`CryptoError`] if the wrapped key can't be parsed/decrypted or isn't the
+/// expected 64 bytes, so the caller can log *why* it failed.
 fn unwrap_cipher_key(
     wrapped: &str,
     user_key: &StretchedKey,
     org_key: Option<&OrgKey>,
-) -> Option<StretchedKey> {
-    let parsed = EncString::parse(wrapped).ok()?;
+) -> Result<StretchedKey, CryptoError> {
+    let parsed = EncString::parse(wrapped)?;
     let raw = match org_key {
-        Some(ok) => parsed.decrypt_with_org(ok).ok()?,
-        None => parsed.decrypt_symmetric(user_key).ok()?,
+        Some(ok) => parsed.decrypt_with_org(ok)?,
+        None => parsed.decrypt_symmetric(user_key)?,
     };
-    StretchedKey::try_from_slice(&raw).ok()
+    StretchedKey::try_from_slice(&raw)
 }
 
 fn decrypt_folder(
@@ -155,9 +156,12 @@ fn decrypt_cipher(
     // decrypted directly with the user/org key.
     let fk = match &cipher.key {
         Some(wrapped) => match unwrap_cipher_key(wrapped, user_key, org_key) {
-            Some(k) => FieldKey::Cipher(k),
-            None => {
-                warn!("cipher {} has an undecryptable cipher key; skipping", cipher.id);
+            Ok(k) => FieldKey::Cipher(k),
+            Err(e) => {
+                warn!(
+                    "cipher {} has an undecryptable cipher key ({e}); skipping",
+                    cipher.id
+                );
                 return None;
             }
         },
