@@ -7,7 +7,8 @@ use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::prelude::Frame;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use crate::keymap::{Action, Context, Keymap};
+use crate::keymap::{Context, Keymap};
+use crate::screens::password_prompt::{self, PasswordOutcome};
 use crate::widgets::TextInput;
 
 #[derive(Debug, Default)]
@@ -37,38 +38,18 @@ pub enum UnlockAction {
 }
 
 pub fn handle_key(state: &mut UnlockState, key: KeyEvent, keymap: &Keymap) -> UnlockAction {
-    // ^C aborts from anywhere, including the forget confirmation.
-    if keymap.action(Context::Unlock, key) == Some(Action::Cancel) {
-        return UnlockAction::Abort;
-    }
-    if state.confirm_forget {
-        return match keymap.action(Context::Confirm, key) {
-            Some(Action::Accept) => UnlockAction::ForgetAccount,
-            _ => {
-                state.confirm_forget = false;
-                UnlockAction::None
-            }
-        };
-    }
-    match keymap.action(Context::Unlock, key) {
-        Some(Action::ForgetAccount) => {
-            state.confirm_forget = true;
-            UnlockAction::None
-        }
-        Some(Action::Submit) => {
-            if state.password.value().is_empty() {
-                state.error = Some("master password is required".into());
-                UnlockAction::None
-            } else {
-                UnlockAction::Submit {
-                    password: state.password.value().to_string(),
-                }
-            }
-        }
-        _ => {
-            state.password.handle_key(key);
-            UnlockAction::None
-        }
+    match password_prompt::handle_key(
+        &mut state.password,
+        &mut state.error,
+        &mut state.confirm_forget,
+        key,
+        keymap,
+        Context::Unlock,
+    ) {
+        PasswordOutcome::None => UnlockAction::None,
+        PasswordOutcome::Abort => UnlockAction::Abort,
+        PasswordOutcome::ForgetAccount => UnlockAction::ForgetAccount,
+        PasswordOutcome::Submit(password) => UnlockAction::Submit { password },
     }
 }
 
@@ -122,9 +103,7 @@ mod tests {
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
     }
-    fn km() -> Keymap {
-        crate::keymap::Keymap::new(crate::keymap::KeybindMode::Vim)
-    }
+    use crate::keymap::vim_keymap as km;
 
     #[test]
     fn submit_returns_password() {

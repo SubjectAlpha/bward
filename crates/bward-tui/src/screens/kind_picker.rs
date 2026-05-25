@@ -94,14 +94,11 @@ pub fn render(f: &mut Frame<'_>, state: &KindPickerState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::KeybindMode;
     use crossterm::event::{KeyCode, KeyModifiers};
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
     }
-    fn km() -> Keymap {
-        Keymap::new(KeybindMode::Vim)
-    }
+    use crate::keymap::vim_keymap as km;
 
     #[test]
     fn down_moves_selection() {

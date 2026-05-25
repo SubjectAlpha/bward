@@ -6,7 +6,8 @@ use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::prelude::Frame;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
-use crate::keymap::{Action, Context, Keymap};
+use crate::keymap::{Context, Keymap};
+use crate::screens::password_prompt::{self, PasswordOutcome};
 use crate::widgets::TextInput;
 
 #[derive(Debug)]
@@ -38,38 +39,18 @@ pub enum LoginAction {
 }
 
 pub fn handle_key(state: &mut LoginState, key: KeyEvent, keymap: &Keymap) -> LoginAction {
-    // ^C aborts from anywhere, including the forget confirmation.
-    if keymap.action(Context::Login, key) == Some(Action::Cancel) {
-        return LoginAction::Abort;
-    }
-    if state.confirm_forget {
-        return match keymap.action(Context::Confirm, key) {
-            Some(Action::Accept) => LoginAction::ForgetAccount,
-            _ => {
-                state.confirm_forget = false;
-                LoginAction::None
-            }
-        };
-    }
-    match keymap.action(Context::Login, key) {
-        Some(Action::ForgetAccount) => {
-            state.confirm_forget = true;
-            LoginAction::None
-        }
-        Some(Action::Submit) => {
-            if state.password.value().is_empty() {
-                state.error = Some("master password is required".into());
-                LoginAction::None
-            } else {
-                LoginAction::Submit {
-                    password: state.password.value().to_string(),
-                }
-            }
-        }
-        _ => {
-            state.password.handle_key(key);
-            LoginAction::None
-        }
+    match password_prompt::handle_key(
+        &mut state.password,
+        &mut state.error,
+        &mut state.confirm_forget,
+        key,
+        keymap,
+        Context::Login,
+    ) {
+        PasswordOutcome::None => LoginAction::None,
+        PasswordOutcome::Abort => LoginAction::Abort,
+        PasswordOutcome::ForgetAccount => LoginAction::ForgetAccount,
+        PasswordOutcome::Submit(password) => LoginAction::Submit { password },
     }
 }
 
@@ -118,15 +99,12 @@ pub fn render(f: &mut Frame<'_>, state: &LoginState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::KeybindMode;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
     }
-    fn km() -> Keymap {
-        Keymap::new(KeybindMode::Vim)
-    }
+    use crate::keymap::vim_keymap as km;
 
     #[test]
     fn submitting_returns_password() {

@@ -601,9 +601,7 @@ mod tests {
     fn ctrl(c: char) -> KeyEvent {
         KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
     }
-    fn km() -> Keymap {
-        Keymap::new(crate::keymap::KeybindMode::Vim)
-    }
+    use crate::keymap::vim_keymap as km;
 
     fn folders() -> Vec<Folder> {
         vec![

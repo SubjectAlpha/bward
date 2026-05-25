@@ -6,5 +6,6 @@ pub mod kind_picker;
 pub mod login;
 pub mod main;
 pub mod mfa;
+pub mod password_prompt;
 pub mod setup;
 pub mod unlock;

@@ -576,10 +576,7 @@ async fn handle_main<B: Backend>(
                 if gate_reprompt(state) {
                     return Ok(Transition::Stay);
                 }
-                state.detail.revealed = !state.detail.revealed;
-                if state.detail.revealed {
-                    reveal_secrets(state, ui).await?;
-                }
+                toggle_reveal(state, ui).await?;
             }
             Some(Action::CopyField) => {
                 if gate_reprompt(state) {
@@ -632,10 +629,7 @@ async fn handle_main<B: Backend>(
             if gate_reprompt(state) {
                 return Ok(Transition::Stay);
             }
-            state.detail.revealed = !state.detail.revealed;
-            if state.detail.revealed {
-                reveal_secrets(state, ui).await?;
-            }
+            toggle_reveal(state, ui).await?;
             Ok(Transition::Stay)
         }
         Some(Action::CopyPassword) => {
@@ -824,6 +818,16 @@ async fn copy_field<B: Backend>(
         .copy(&value, Targets::BOTH)
         .map_err(|e| anyhow::anyhow!("clipboard: {e}"))?;
     state.toast = Some(Toast::info(format!("copied {label}")));
+    Ok(())
+}
+
+/// Flip the detail pane's reveal state, fetching the now-visible secrets when
+/// turning reveal on. Shared by the list and detail panes' reveal action.
+async fn toggle_reveal<B: Backend>(state: &mut MainState, ui: &mut Ui<'_, B>) -> Result<()> {
+    state.detail.revealed = !state.detail.revealed;
+    if state.detail.revealed {
+        reveal_secrets(state, ui).await?;
+    }
     Ok(())
 }
 

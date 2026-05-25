@@ -186,9 +186,7 @@ mod tests {
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
     }
-    fn km() -> Keymap {
-        crate::keymap::Keymap::new(crate::keymap::KeybindMode::Vim)
-    }
+    use crate::keymap::vim_keymap as km;
 
     #[test]
     fn totp_is_default_when_offered() {

@@ -224,11 +224,11 @@ impl Keymap {
     }
 
     fn search(&self, key: KeyEvent) -> Option<Action> {
+        // Only focus-cycling is resolved here; Enter/Esc and text are owned by
+        // the search input handler (`handle_search_key`).
         match key.code {
             KeyCode::Tab => Some(Action::CycleFocus),
-            KeyCode::Enter => Some(Action::Submit),
-            KeyCode::Esc => Some(Action::Cancel),
-            _ => None, // characters/backspace are typed into the query
+            _ => None,
         }
     }
 
@@ -354,6 +354,12 @@ impl Keymap {
             _ => "",
         }
     }
+}
+
+/// Shared vim-preset keymap for unit tests across the crate's modules.
+#[cfg(test)]
+pub(crate) fn vim_keymap() -> Keymap {
+    Keymap::new(KeybindMode::Vim)
 }
 
 fn vim_list_letter(key: KeyEvent) -> Option<Action> {

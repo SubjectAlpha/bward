@@ -72,6 +72,20 @@ fn empty_sync(profile: Profile) -> SyncResponse {
     }
 }
 
+/// A `LoginItem` with all fields empty — enough for the adapter to emit a Login
+/// (which requires `cipher.login` to be `Some`) without exercising any field.
+fn empty_login() -> Option<LoginItem> {
+    Some(LoginItem {
+        username: None,
+        password: None,
+        password_revision_date: None,
+        totp: None,
+        uris: vec![],
+        autofill_on_page_load: None,
+        fido2_credentials: vec![],
+    })
+}
+
 fn make_cipher(kind: CipherType, name: String) -> Cipher {
     Cipher {
         id: "c1".into(),
@@ -327,17 +341,6 @@ fn cipher_with_valid_per_cipher_key_decrypts() {
 fn reprompt_flag_maps_to_summary() {
     let user = fixture_user_key();
     let iv = [0u8; 16];
-    let empty_login = || {
-        Some(LoginItem {
-            username: None,
-            password: None,
-            password_revision_date: None,
-            totp: None,
-            uris: vec![],
-            autofill_on_page_load: None,
-            fido2_credentials: vec![],
-        })
-    };
     let mut on = make_cipher(
         CipherType::Login,
         encrypt_type2(&user.enc, &user.mac, iv, b"Protected"),
@@ -473,18 +476,6 @@ fn login_with_multiple_uris_keeps_all_hosts() {
 fn same_named_ciphers_with_and_without_cipher_key_both_appear() {
     let user = fixture_user_key();
     let iv = [0x33u8; 16];
-
-    let empty_login = || {
-        Some(LoginItem {
-            username: None,
-            password: None,
-            password_revision_date: None,
-            totp: None,
-            uris: vec![],
-            autofill_on_page_load: None,
-            fido2_credentials: vec![],
-        })
-    };
 
     // Plain item (no cipher key), name "Cloudflare".
     let mut plain = make_cipher(
