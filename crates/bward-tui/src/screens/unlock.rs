@@ -2,11 +2,12 @@
 //! exists. (In B1 this path is never reached because HasCachedVault always
 //! returns false — B4 wires it up. The screen is still tested in isolation.)
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::prelude::Frame;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
+use crate::keymap::{Action, Context, Keymap};
 use crate::widgets::TextInput;
 
 #[derive(Debug, Default)]
@@ -35,34 +36,40 @@ pub enum UnlockAction {
     Abort,
 }
 
-pub fn handle_key(state: &mut UnlockState, key: KeyEvent) -> UnlockAction {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+pub fn handle_key(state: &mut UnlockState, key: KeyEvent, keymap: &Keymap) -> UnlockAction {
+    // ^C aborts from anywhere, including the forget confirmation.
+    if keymap.action(Context::Unlock, key) == Some(Action::Cancel) {
         return UnlockAction::Abort;
     }
     if state.confirm_forget {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => return UnlockAction::ForgetAccount,
+        return match keymap.action(Context::Confirm, key) {
+            Some(Action::Accept) => UnlockAction::ForgetAccount,
             _ => {
                 state.confirm_forget = false;
-                return UnlockAction::None;
+                UnlockAction::None
             }
-        }
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
-        state.confirm_forget = true;
-        return UnlockAction::None;
-    }
-    if key.code == KeyCode::Enter {
-        if state.password.value().is_empty() {
-            state.error = Some("master password is required".into());
-            return UnlockAction::None;
-        }
-        return UnlockAction::Submit {
-            password: state.password.value().to_string(),
         };
     }
-    state.password.handle_key(key);
-    UnlockAction::None
+    match keymap.action(Context::Unlock, key) {
+        Some(Action::ForgetAccount) => {
+            state.confirm_forget = true;
+            UnlockAction::None
+        }
+        Some(Action::Submit) => {
+            if state.password.value().is_empty() {
+                state.error = Some("master password is required".into());
+                UnlockAction::None
+            } else {
+                UnlockAction::Submit {
+                    password: state.password.value().to_string(),
+                }
+            }
+        }
+        _ => {
+            state.password.handle_key(key);
+            UnlockAction::None
+        }
+    }
 }
 
 pub fn render(f: &mut Frame<'_>, state: &UnlockState) {
@@ -115,14 +122,17 @@ mod tests {
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
     }
+    fn km() -> Keymap {
+        crate::keymap::Keymap::new(crate::keymap::KeybindMode::Vim)
+    }
 
     #[test]
     fn submit_returns_password() {
         let mut s = UnlockState::new();
         for c in "hunter2".chars() {
-            handle_key(&mut s, k(KeyCode::Char(c)));
+            handle_key(&mut s, k(KeyCode::Char(c)), &km());
         }
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(
             act,
             UnlockAction::Submit {
@@ -134,7 +144,7 @@ mod tests {
     #[test]
     fn empty_submit_shows_error() {
         let mut s = UnlockState::new();
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(act, UnlockAction::None);
         assert!(s.error.is_some());
     }
@@ -145,6 +155,7 @@ mod tests {
         let act = handle_key(
             &mut s,
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            &km(),
         );
         assert_eq!(act, UnlockAction::Abort);
     }
@@ -156,18 +167,18 @@ mod tests {
     #[test]
     fn ctrl_d_arms_forget_then_y_confirms() {
         let mut s = UnlockState::new();
-        let armed = handle_key(&mut s, ctrl('d'));
+        let armed = handle_key(&mut s, ctrl('d'), &km());
         assert_eq!(armed, UnlockAction::None);
         assert!(s.confirm_forget);
-        let act = handle_key(&mut s, k(KeyCode::Char('y')));
+        let act = handle_key(&mut s, k(KeyCode::Char('y')), &km());
         assert_eq!(act, UnlockAction::ForgetAccount);
     }
 
     #[test]
     fn declining_forget_cancels_without_typing() {
         let mut s = UnlockState::new();
-        handle_key(&mut s, ctrl('d'));
-        let act = handle_key(&mut s, k(KeyCode::Char('n')));
+        handle_key(&mut s, ctrl('d'), &km());
+        let act = handle_key(&mut s, k(KeyCode::Char('n')), &km());
         assert_eq!(act, UnlockAction::None);
         assert!(!s.confirm_forget);
         assert!(s.password.value().is_empty());

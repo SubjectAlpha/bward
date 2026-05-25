@@ -1,11 +1,12 @@
 //! Login screen: master password entry. Email + server come from config
 //! (the agent loads them and surfaces via Status/NeedsSetup queries).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::prelude::Frame;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
+use crate::keymap::{Action, Context, Keymap};
 use crate::widgets::TextInput;
 
 #[derive(Debug)]
@@ -36,34 +37,40 @@ pub enum LoginAction {
     Abort,
 }
 
-pub fn handle_key(state: &mut LoginState, key: KeyEvent) -> LoginAction {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+pub fn handle_key(state: &mut LoginState, key: KeyEvent, keymap: &Keymap) -> LoginAction {
+    // ^C aborts from anywhere, including the forget confirmation.
+    if keymap.action(Context::Login, key) == Some(Action::Cancel) {
         return LoginAction::Abort;
     }
     if state.confirm_forget {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') => return LoginAction::ForgetAccount,
+        return match keymap.action(Context::Confirm, key) {
+            Some(Action::Accept) => LoginAction::ForgetAccount,
             _ => {
                 state.confirm_forget = false;
-                return LoginAction::None;
+                LoginAction::None
             }
-        }
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
-        state.confirm_forget = true;
-        return LoginAction::None;
-    }
-    if key.code == KeyCode::Enter {
-        if state.password.value().is_empty() {
-            state.error = Some("master password is required".into());
-            return LoginAction::None;
-        }
-        return LoginAction::Submit {
-            password: state.password.value().to_string(),
         };
     }
-    state.password.handle_key(key);
-    LoginAction::None
+    match keymap.action(Context::Login, key) {
+        Some(Action::ForgetAccount) => {
+            state.confirm_forget = true;
+            LoginAction::None
+        }
+        Some(Action::Submit) => {
+            if state.password.value().is_empty() {
+                state.error = Some("master password is required".into());
+                LoginAction::None
+            } else {
+                LoginAction::Submit {
+                    password: state.password.value().to_string(),
+                }
+            }
+        }
+        _ => {
+            state.password.handle_key(key);
+            LoginAction::None
+        }
+    }
 }
 
 pub fn render(f: &mut Frame<'_>, state: &LoginState) {
@@ -111,19 +118,23 @@ pub fn render(f: &mut Frame<'_>, state: &LoginState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keymap::KeybindMode;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+    fn km() -> Keymap {
+        Keymap::new(KeybindMode::Vim)
     }
 
     #[test]
     fn submitting_returns_password() {
         let mut s = LoginState::new("me@x".into());
         for c in "hunter2".chars() {
-            handle_key(&mut s, k(KeyCode::Char(c)));
+            handle_key(&mut s, k(KeyCode::Char(c)), &km());
         }
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(
             act,
             LoginAction::Submit {
@@ -135,7 +146,7 @@ mod tests {
     #[test]
     fn empty_submit_shows_error() {
         let mut s = LoginState::new("me@x".into());
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(act, LoginAction::None);
         assert!(s.error.is_some());
     }
@@ -146,6 +157,7 @@ mod tests {
         let act = handle_key(
             &mut s,
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            &km(),
         );
         assert_eq!(act, LoginAction::Abort);
     }
@@ -163,7 +175,7 @@ mod tests {
     #[test]
     fn ctrl_d_arms_forget_confirmation() {
         let mut s = LoginState::new("me@x".into());
-        let act = handle_key(&mut s, ctrl('d'));
+        let act = handle_key(&mut s, ctrl('d'), &km());
         assert_eq!(act, LoginAction::None);
         assert!(s.confirm_forget);
     }
@@ -171,16 +183,16 @@ mod tests {
     #[test]
     fn confirming_forget_returns_action() {
         let mut s = LoginState::new("me@x".into());
-        handle_key(&mut s, ctrl('d'));
-        let act = handle_key(&mut s, k(KeyCode::Char('y')));
+        handle_key(&mut s, ctrl('d'), &km());
+        let act = handle_key(&mut s, k(KeyCode::Char('y')), &km());
         assert_eq!(act, LoginAction::ForgetAccount);
     }
 
     #[test]
     fn declining_forget_cancels_and_does_not_type() {
         let mut s = LoginState::new("me@x".into());
-        handle_key(&mut s, ctrl('d'));
-        let act = handle_key(&mut s, k(KeyCode::Char('n')));
+        handle_key(&mut s, ctrl('d'), &km());
+        let act = handle_key(&mut s, k(KeyCode::Char('n')), &km());
         assert_eq!(act, LoginAction::None);
         assert!(!s.confirm_forget);
         assert!(s.password.value().is_empty());

@@ -1,11 +1,12 @@
 //! MFA screen: method picker, 6-digit code, "Trust this device" toggle.
 
 use bward_core::MfaMethod;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::prelude::Frame;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
+use crate::keymap::{Action, Context, Keymap};
 use crate::widgets::TextInput;
 
 #[derive(Debug)]
@@ -59,37 +60,34 @@ pub enum MfaAction {
     Abort,
 }
 
-pub fn handle_key(state: &mut MfaState, key: KeyEvent) -> MfaAction {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-        return MfaAction::Abort;
-    }
-    match key.code {
-        KeyCode::Tab => {
+pub fn handle_key(state: &mut MfaState, key: KeyEvent, keymap: &Keymap) -> MfaAction {
+    match keymap.action(Context::Mfa, key) {
+        Some(Action::Cancel) => MfaAction::Abort,
+        Some(Action::CycleFocus) => {
             state.focus = match state.focus {
                 Field::Method => Field::Code,
                 Field::Code => Field::Method,
             };
             MfaAction::None
         }
-        KeyCode::Left | KeyCode::Right if state.focus == Field::Method => {
+        Some(dir @ (Action::NavLeft | Action::NavRight)) if state.focus == Field::Method => {
             if state.methods.len() > 1 {
-                state.method_idx = match key.code {
-                    KeyCode::Left => {
+                state.method_idx = match dir {
+                    Action::NavLeft => {
                         (state.method_idx + state.methods.len() - 1) % state.methods.len()
                     }
-                    KeyCode::Right => (state.method_idx + 1) % state.methods.len(),
-                    _ => state.method_idx,
+                    _ => (state.method_idx + 1) % state.methods.len(),
                 };
             }
             MfaAction::None
         }
         // `x` toggles "trust this device" from anywhere — 2FA codes are numeric,
         // so it never collides with code entry.
-        KeyCode::Char('x') | KeyCode::Char('X') => {
+        Some(Action::ToggleTrust) => {
             state.trust_device = !state.trust_device;
             MfaAction::None
         }
-        KeyCode::Enter => {
+        Some(Action::Submit) => {
             if state.code.value().is_empty() {
                 state.error = Some("code is required".into());
                 MfaAction::None
@@ -188,6 +186,9 @@ mod tests {
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
     }
+    fn km() -> Keymap {
+        crate::keymap::Keymap::new(crate::keymap::KeybindMode::Vim)
+    }
 
     #[test]
     fn totp_is_default_when_offered() {
@@ -199,9 +200,9 @@ mod tests {
     fn submitting_returns_full_payload() {
         let mut s = MfaState::new(vec![MfaMethod::Totp, MfaMethod::Email]);
         for c in "482913".chars() {
-            handle_key(&mut s, k(KeyCode::Char(c)));
+            handle_key(&mut s, k(KeyCode::Char(c)), &km());
         }
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(
             act,
             MfaAction::Submit {
@@ -216,9 +217,9 @@ mod tests {
     fn x_toggles_trust_from_any_focus() {
         let mut s = MfaState::new(vec![MfaMethod::Totp]);
         assert_eq!(s.focus, Field::Code);
-        handle_key(&mut s, k(KeyCode::Char('x')));
+        handle_key(&mut s, k(KeyCode::Char('x')), &km());
         assert!(s.trust_device);
-        handle_key(&mut s, k(KeyCode::Char('x')));
+        handle_key(&mut s, k(KeyCode::Char('x')), &km());
         assert!(!s.trust_device);
     }
 
@@ -227,16 +228,16 @@ mod tests {
         let mut s = MfaState::new(vec![MfaMethod::Totp, MfaMethod::Email]);
         s.focus = Field::Method;
         assert_eq!(s.method_idx, 0);
-        handle_key(&mut s, k(KeyCode::Right));
+        handle_key(&mut s, k(KeyCode::Right), &km());
         assert_eq!(s.method_idx, 1);
-        handle_key(&mut s, k(KeyCode::Right));
+        handle_key(&mut s, k(KeyCode::Right), &km());
         assert_eq!(s.method_idx, 0); // wraps
     }
 
     #[test]
     fn empty_submit_shows_error() {
         let mut s = MfaState::new(vec![MfaMethod::Totp]);
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(act, MfaAction::None);
         assert!(s.error.is_some());
     }
@@ -247,6 +248,7 @@ mod tests {
         let act = handle_key(
             &mut s,
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            &km(),
         );
         assert_eq!(act, MfaAction::Abort);
     }

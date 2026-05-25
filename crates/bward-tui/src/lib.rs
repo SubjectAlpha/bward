@@ -354,7 +354,7 @@ async fn handle_setup<B: Backend>(
     key: crossterm::event::KeyEvent,
     ui: &mut Ui<'_, B>,
 ) -> Result<Transition> {
-    match setup::handle_key(state, key) {
+    match setup::handle_key(state, key, &ui.keymap) {
         setup::SetupAction::None => Ok(Transition::Stay),
         setup::SetupAction::Abort => Ok(Transition::Quit),
         setup::SetupAction::Submit { server, email } => {
@@ -402,7 +402,7 @@ async fn handle_login<B: Backend>(
     key: crossterm::event::KeyEvent,
     ui: &mut Ui<'_, B>,
 ) -> Result<Transition> {
-    match login::handle_key(state, key) {
+    match login::handle_key(state, key, &ui.keymap) {
         login::LoginAction::None => Ok(Transition::Stay),
         login::LoginAction::Abort => Ok(Transition::Quit),
         login::LoginAction::ForgetAccount => forget_account(ui).await,
@@ -441,7 +441,7 @@ async fn handle_mfa<B: Backend>(
     key: crossterm::event::KeyEvent,
     ui: &mut Ui<'_, B>,
 ) -> Result<Transition> {
-    match mfa::handle_key(state, key) {
+    match mfa::handle_key(state, key, &ui.keymap) {
         mfa::MfaAction::None => Ok(Transition::Stay),
         mfa::MfaAction::Abort => Ok(Transition::Quit),
         mfa::MfaAction::Submit {
@@ -480,7 +480,7 @@ async fn handle_unlock<B: Backend>(
     key: crossterm::event::KeyEvent,
     ui: &mut Ui<'_, B>,
 ) -> Result<Transition> {
-    match unlock::handle_key(state, key) {
+    match unlock::handle_key(state, key, &ui.keymap) {
         unlock::UnlockAction::None => Ok(Transition::Stay),
         unlock::UnlockAction::Abort => Ok(Transition::Quit),
         unlock::UnlockAction::ForgetAccount => forget_account(ui).await,
@@ -1094,7 +1094,7 @@ async fn handle_kind_picker<B: Backend>(
     key: crossterm::event::KeyEvent,
     ui: &mut Ui<'_, B>,
 ) -> Result<Transition> {
-    match kind_picker::handle_key(state, key) {
+    match kind_picker::handle_key(state, key, &ui.keymap) {
         kind_picker::KindPickerAction::None => Ok(Transition::Stay),
         kind_picker::KindPickerAction::Cancel => {
             Ok(Transition::Goto(Screen::Main(load_main(ui).await?)))
@@ -1113,7 +1113,7 @@ async fn handle_form<B: Backend>(
     ui: &mut Ui<'_, B>,
 ) -> Result<Transition> {
     use crate::widgets::form::FormMode;
-    match state.handle_key(key) {
+    match state.handle_key(key, &ui.keymap) {
         FormAction::None => Ok(Transition::Stay),
         FormAction::Cancel => {
             if state.dirty {
@@ -1162,7 +1162,7 @@ async fn handle_confirm<B: Backend>(
     ui: &mut Ui<'_, B>,
 ) -> Result<Transition> {
     use crate::screens::confirm::{ConfirmOutcome, PendingAction};
-    match confirm::handle_key(state, key) {
+    match confirm::handle_key(state, key, &ui.keymap) {
         ConfirmOutcome::None => Ok(Transition::Stay),
         ConfirmOutcome::No => {
             if matches!(state.action, PendingAction::DiscardForm) {

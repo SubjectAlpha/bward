@@ -11,6 +11,8 @@ use bward_core::{
 };
 
 use crossterm::event::KeyEvent;
+
+use crate::keymap::{Action, Context, Keymap};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
@@ -319,26 +321,22 @@ impl FormState {
     }
 
     /// Apply a key. Returns the resulting action (None unless Submit/Cancel).
-    pub fn handle_key(&mut self, key: KeyEvent) -> FormAction {
-        use crossterm::event::{KeyCode, KeyModifiers};
+    pub fn handle_key(&mut self, key: KeyEvent, keymap: &Keymap) -> FormAction {
+        use crossterm::event::KeyCode;
 
-        if key.modifiers.contains(KeyModifiers::CONTROL) {
-            match key.code {
-                KeyCode::Char('s') => return FormAction::Submit,
-                KeyCode::Char('r') => {
-                    self.toggle_reveal();
-                    return FormAction::None;
-                }
-                _ => {}
+        let action = keymap.action(Context::Form, key);
+        match action {
+            Some(Action::Submit) => return FormAction::Submit,
+            Some(Action::ToggleReveal) => {
+                self.toggle_reveal();
+                return FormAction::None;
             }
-        }
-        match key.code {
-            KeyCode::Esc => return FormAction::Cancel,
-            KeyCode::Tab | KeyCode::Down => {
+            Some(Action::Cancel) => return FormAction::Cancel,
+            Some(Action::FocusNext) => {
                 self.focus_next();
                 return FormAction::None;
             }
-            KeyCode::BackTab | KeyCode::Up => {
+            Some(Action::FocusPrev) => {
                 self.focus_prev();
                 return FormAction::None;
             }
@@ -350,9 +348,10 @@ impl FormState {
             Some(FieldInput::Choice { .. })
         );
         if focused_is_choice {
-            match key.code {
-                KeyCode::Left => self.cycle_choice(-1),
-                KeyCode::Right => self.cycle_choice(1),
+            // ←/→ cycle the choice; other keys are ignored on a choice field.
+            match action {
+                Some(Action::NavLeft) => self.cycle_choice(-1),
+                Some(Action::NavRight) => self.cycle_choice(1),
                 _ => {}
             }
             return FormAction::None;
@@ -601,6 +600,9 @@ mod tests {
     }
     fn ctrl(c: char) -> KeyEvent {
         KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+    fn km() -> Keymap {
+        Keymap::new(crate::keymap::KeybindMode::Vim)
     }
 
     fn folders() -> Vec<Folder> {
@@ -987,20 +989,20 @@ mod tests {
         let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
         let n = s.fields.len();
         assert_eq!(s.focused, 0);
-        s.handle_key(k(KeyCode::Tab));
+        s.handle_key(k(KeyCode::Tab), &km());
         assert_eq!(s.focused, 1);
         s.focused = 0;
-        s.handle_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+        s.handle_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT), &km());
         assert_eq!(s.focused, n - 1);
-        s.handle_key(k(KeyCode::Tab));
+        s.handle_key(k(KeyCode::Tab), &km());
         assert_eq!(s.focused, 0);
     }
 
     #[test]
     fn typing_into_focused_text_field_edits_and_marks_dirty() {
         let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
-        s.handle_key(k(KeyCode::Char('h')));
-        s.handle_key(k(KeyCode::Char('i')));
+        s.handle_key(k(KeyCode::Char('h')), &km());
+        s.handle_key(k(KeyCode::Char('i')), &km());
         assert_eq!(s.text(FieldId::Name), Some("hi".to_string()));
         assert!(s.dirty);
     }
@@ -1014,7 +1016,7 @@ mod tests {
             .position(|f| f.key == FieldId::Folder)
             .unwrap();
         s.focused = folder_pos;
-        s.handle_key(k(KeyCode::Right));
+        s.handle_key(k(KeyCode::Right), &km());
         assert_eq!(
             s.choice(FieldId::Folder),
             Some(&ChoiceValue::Folder(FolderId("f1".into())))
@@ -1024,7 +1026,7 @@ mod tests {
         if let Some(FieldInput::Choice { selected, .. }) = s.field_mut(FieldId::Folder) {
             *selected = 0;
         }
-        s.handle_key(k(KeyCode::Left));
+        s.handle_key(k(KeyCode::Left), &km());
         assert_eq!(
             s.choice(FieldId::Folder),
             Some(&ChoiceValue::Folder(FolderId("f2".into())))
@@ -1041,29 +1043,29 @@ mod tests {
             .unwrap();
         s.focused = pw;
         assert!(matches!(s.field(FieldId::Password), Some(FieldInput::Masked(ti)) if ti.mask));
-        s.handle_key(ctrl('r'));
+        s.handle_key(ctrl('r'), &km());
         assert!(matches!(s.field(FieldId::Password), Some(FieldInput::Masked(ti)) if !ti.mask));
     }
 
     #[test]
     fn ctrl_s_returns_submit() {
         let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
-        assert_eq!(s.handle_key(ctrl('s')), FormAction::Submit);
+        assert_eq!(s.handle_key(ctrl('s'), &km()), FormAction::Submit);
     }
 
     #[test]
     fn esc_returns_cancel() {
         let mut s = FormState::new(ItemKind::Note, &folders(), &orgs());
-        assert_eq!(s.handle_key(k(KeyCode::Esc)), FormAction::Cancel);
+        assert_eq!(s.handle_key(k(KeyCode::Esc), &km()), FormAction::Cancel);
     }
 
     #[test]
     fn arrows_up_down_navigate_non_choice() {
         let mut s = FormState::new(ItemKind::Login, &folders(), &orgs());
         s.focused = 0;
-        s.handle_key(k(KeyCode::Down));
+        s.handle_key(k(KeyCode::Down), &km());
         assert_eq!(s.focused, 1);
-        s.handle_key(k(KeyCode::Up));
+        s.handle_key(k(KeyCode::Up), &km());
         assert_eq!(s.focused, 0);
     }
 }

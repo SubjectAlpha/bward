@@ -1,8 +1,10 @@
 //! Yes/no confirmation modal for destructive actions and discarding a dirty form.
 
 use bward_core::ItemId;
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::layout::{Constraint, Direction, Layout};
+
+use crate::keymap::{Action, Context, Keymap};
 use ratatui::prelude::Frame;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
@@ -48,10 +50,10 @@ pub enum ConfirmOutcome {
     No,
 }
 
-pub fn handle_key(_state: &ConfirmState, key: KeyEvent) -> ConfirmOutcome {
-    match key.code {
-        KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => ConfirmOutcome::Yes,
-        KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => ConfirmOutcome::No,
+pub fn handle_key(_state: &ConfirmState, key: KeyEvent, keymap: &Keymap) -> ConfirmOutcome {
+    match keymap.action(Context::Confirm, key) {
+        Some(Action::Accept) => ConfirmOutcome::Yes,
+        Some(Action::Decline) => ConfirmOutcome::No,
         _ => ConfirmOutcome::None,
     }
 }
@@ -79,27 +81,31 @@ pub fn render(f: &mut Frame<'_>, state: &ConfirmState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
+    use crate::keymap::KeybindMode;
+    use crossterm::event::{KeyCode, KeyModifiers};
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+    fn km() -> Keymap {
+        Keymap::new(KeybindMode::Vim)
     }
 
     #[test]
     fn y_confirms() {
         let s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&s, k(KeyCode::Char('y'))), ConfirmOutcome::Yes);
+        assert_eq!(handle_key(&s, k(KeyCode::Char('y')), &km()), ConfirmOutcome::Yes);
     }
 
     #[test]
     fn n_and_esc_decline() {
         let s = ConfirmState::delete("x", PendingAction::PermanentDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&s, k(KeyCode::Char('n'))), ConfirmOutcome::No);
-        assert_eq!(handle_key(&s, k(KeyCode::Esc)), ConfirmOutcome::No);
+        assert_eq!(handle_key(&s, k(KeyCode::Char('n')), &km()), ConfirmOutcome::No);
+        assert_eq!(handle_key(&s, k(KeyCode::Esc), &km()), ConfirmOutcome::No);
     }
 
     #[test]
     fn enter_confirms() {
         let s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&s, k(KeyCode::Enter)), ConfirmOutcome::Yes);
+        assert_eq!(handle_key(&s, k(KeyCode::Enter), &km()), ConfirmOutcome::Yes);
     }
 }

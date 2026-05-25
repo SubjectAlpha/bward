@@ -46,6 +46,10 @@ pub enum Action {
     Decline,
     ForgetAccount,
     ToggleTrust,
+    // Form editor.
+    FocusNext,
+    FocusPrev,
+    ToggleReveal,
 }
 
 /// Which screen / pane is resolving the key. Determines what a key means.
@@ -102,7 +106,7 @@ impl Keymap {
             Context::Setup => self.text_form(key),
             Context::Mfa => self.mfa(key),
             Context::Unlock => self.unlock(key),
-            Context::Form => self.text_form(key),
+            Context::Form => self.form(key),
         }
     }
 
@@ -286,6 +290,28 @@ impl Keymap {
 
     fn text_form(&self, key: KeyEvent) -> Option<Action> {
         self.auth_common(key)
+    }
+
+    /// The item editor: ^S submits (Enter inserts a newline in notes), ^R
+    /// toggles reveal, Tab/↓ and BackTab/↑ move between fields, ←/→ cycle a
+    /// choice field. Mode-independent. ←/→ are returned as nav actions; the
+    /// editor only treats them as choice-cycling when a choice field is focused
+    /// and otherwise passes them to the text cursor.
+    fn form(&self, key: KeyEvent) -> Option<Action> {
+        if ctrl(&key, 's') {
+            return Some(Action::Submit);
+        }
+        if ctrl(&key, 'r') {
+            return Some(Action::ToggleReveal);
+        }
+        match key.code {
+            KeyCode::Esc => Some(Action::Cancel),
+            KeyCode::Tab | KeyCode::Down => Some(Action::FocusNext),
+            KeyCode::BackTab | KeyCode::Up => Some(Action::FocusPrev),
+            KeyCode::Left => Some(Action::NavLeft),
+            KeyCode::Right => Some(Action::NavRight),
+            _ => None,
+        }
     }
 
     /// The display key(s) for an action in the current mode, for hint bars.

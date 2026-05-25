@@ -1,8 +1,10 @@
 //! Pick an item kind when creating a new item (shown on `a`).
 
 use bward_core::ItemKind;
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::layout::{Constraint, Direction, Layout};
+
+use crate::keymap::{Action, Context, Keymap};
 use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
@@ -41,22 +43,22 @@ fn label(kind: ItemKind) -> &'static str {
     }
 }
 
-pub fn handle_key(state: &mut KindPickerState, key: KeyEvent) -> KindPickerAction {
-    match key.code {
-        KeyCode::Esc => KindPickerAction::Cancel,
-        KeyCode::Char('j') | KeyCode::Down => {
+pub fn handle_key(state: &mut KindPickerState, key: KeyEvent, keymap: &Keymap) -> KindPickerAction {
+    match keymap.action(Context::KindPicker, key) {
+        Some(Action::Cancel) => KindPickerAction::Cancel,
+        Some(Action::NavDown) => {
             if state.selected + 1 < KINDS.len() {
                 state.selected += 1;
             }
             KindPickerAction::None
         }
-        KeyCode::Char('k') | KeyCode::Up => {
+        Some(Action::NavUp) => {
             if state.selected > 0 {
                 state.selected -= 1;
             }
             KindPickerAction::None
         }
-        KeyCode::Enter | KeyCode::Char(' ') => KindPickerAction::Choose(KINDS[state.selected]),
+        Some(Action::Submit) => KindPickerAction::Choose(KINDS[state.selected]),
         _ => KindPickerAction::None,
     }
 }
@@ -92,24 +94,28 @@ pub fn render(f: &mut Frame<'_>, state: &KindPickerState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
+    use crate::keymap::KeybindMode;
+    use crossterm::event::{KeyCode, KeyModifiers};
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+    fn km() -> Keymap {
+        Keymap::new(KeybindMode::Vim)
     }
 
     #[test]
     fn down_moves_selection() {
         let mut s = KindPickerState::new();
-        handle_key(&mut s, k(KeyCode::Down));
+        handle_key(&mut s, k(KeyCode::Down), &km());
         assert_eq!(s.selected, 1);
     }
 
     #[test]
     fn enter_chooses_selected_kind() {
         let mut s = KindPickerState::new();
-        handle_key(&mut s, k(KeyCode::Down)); // Note
+        handle_key(&mut s, k(KeyCode::Down), &km()); // Note
         assert_eq!(
-            handle_key(&mut s, k(KeyCode::Enter)),
+            handle_key(&mut s, k(KeyCode::Enter), &km()),
             KindPickerAction::Choose(ItemKind::Note)
         );
     }
@@ -118,7 +124,7 @@ mod tests {
     fn esc_cancels() {
         let mut s = KindPickerState::new();
         assert_eq!(
-            handle_key(&mut s, k(KeyCode::Esc)),
+            handle_key(&mut s, k(KeyCode::Esc), &km()),
             KindPickerAction::Cancel
         );
     }
@@ -127,11 +133,11 @@ mod tests {
     fn down_clamps_at_end() {
         let mut s = KindPickerState::new();
         for _ in 0..10 {
-            handle_key(&mut s, k(KeyCode::Down));
+            handle_key(&mut s, k(KeyCode::Down), &km());
         }
         assert_eq!(s.selected, 3);
         assert_eq!(
-            handle_key(&mut s, k(KeyCode::Enter)),
+            handle_key(&mut s, k(KeyCode::Enter), &km()),
             KindPickerAction::Choose(ItemKind::Identity)
         );
     }

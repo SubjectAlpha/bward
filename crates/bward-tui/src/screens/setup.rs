@@ -1,10 +1,11 @@
 //! Setup screen: collects server URL + email, sent as SetupConfig.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::prelude::Frame;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
+use crate::keymap::{Action, Context, Keymap};
 use crate::widgets::TextInput;
 
 #[derive(Debug)]
@@ -39,19 +40,17 @@ pub enum SetupAction {
     Abort,
 }
 
-pub fn handle_key(state: &mut SetupState, key: KeyEvent) -> SetupAction {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-        return SetupAction::Abort;
-    }
-    match key.code {
-        KeyCode::Tab => {
+pub fn handle_key(state: &mut SetupState, key: KeyEvent, keymap: &Keymap) -> SetupAction {
+    match keymap.action(Context::Setup, key) {
+        Some(Action::Cancel) => SetupAction::Abort,
+        Some(Action::CycleFocus) => {
             state.focus = match state.focus {
                 Field::Server => Field::Email,
                 Field::Email => Field::Server,
             };
             SetupAction::None
         }
-        KeyCode::Enter => {
+        Some(Action::Submit) => {
             // Enter in the second field submits; in the first, advance.
             match state.focus {
                 Field::Server => {
@@ -145,12 +144,15 @@ mod tests {
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
     }
+    fn km() -> Keymap {
+        crate::keymap::Keymap::new(crate::keymap::KeybindMode::Vim)
+    }
 
     #[test]
     fn enter_on_server_advances_to_email() {
         let mut s = SetupState::default();
         assert_eq!(s.focus, Field::Server);
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(act, SetupAction::None);
         assert_eq!(s.focus, Field::Email);
     }
@@ -162,9 +164,9 @@ mod tests {
             ..Default::default()
         };
         for c in "me@x.com".chars() {
-            handle_key(&mut s, k(KeyCode::Char(c)));
+            handle_key(&mut s, k(KeyCode::Char(c)), &km());
         }
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(
             act,
             SetupAction::Submit {
@@ -182,9 +184,9 @@ mod tests {
             ..Default::default()
         };
         for c in "  me@x.com  ".chars() {
-            handle_key(&mut s, k(KeyCode::Char(c)));
+            handle_key(&mut s, k(KeyCode::Char(c)), &km());
         }
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(
             act,
             SetupAction::Submit {
@@ -200,7 +202,7 @@ mod tests {
             focus: Field::Email,
             ..Default::default()
         };
-        let act = handle_key(&mut s, k(KeyCode::Enter));
+        let act = handle_key(&mut s, k(KeyCode::Enter), &km());
         assert_eq!(act, SetupAction::None);
         assert!(s.error.is_some());
     }
@@ -211,6 +213,7 @@ mod tests {
         let act = handle_key(
             &mut s,
             KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            &km(),
         );
         assert_eq!(act, SetupAction::Abort);
     }
@@ -218,9 +221,9 @@ mod tests {
     #[test]
     fn tab_toggles_focus() {
         let mut s = SetupState::default();
-        handle_key(&mut s, k(KeyCode::Tab));
+        handle_key(&mut s, k(KeyCode::Tab), &km());
         assert_eq!(s.focus, Field::Email);
-        handle_key(&mut s, k(KeyCode::Tab));
+        handle_key(&mut s, k(KeyCode::Tab), &km());
         assert_eq!(s.focus, Field::Server);
     }
 }
