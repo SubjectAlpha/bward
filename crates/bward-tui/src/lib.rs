@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod clip;
+pub mod keymap;
 pub mod recovery;
 pub mod screens;
 pub mod totp;
