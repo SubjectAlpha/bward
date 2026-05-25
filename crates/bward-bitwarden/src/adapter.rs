@@ -292,6 +292,7 @@ fn decrypt_cipher(
         has_totp,
         has_notes,
         custom_fields: summary_fields,
+        reprompt: cipher.reprompt != 0,
         favorite: cipher.favorite,
         deleted: cipher.deleted_date.is_some(),
     };

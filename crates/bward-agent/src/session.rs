@@ -140,6 +140,14 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
                 Err(e) => (Response::Error(e.to_string()), false),
             }
         }
+        Request::VerifyPassword { password } => {
+            let g = backend.lock().await;
+            match g.verify_password(&password).await {
+                Ok(true) => (Response::Ok, false),
+                Ok(false) => (Response::Error("incorrect master password".into()), false),
+                Err(e) => (Response::Error(e.to_string()), false),
+            }
+        }
         Request::Lock => {
             let mut g = backend.lock().await;
             g.lock().await;
@@ -435,6 +443,48 @@ mod tests {
         .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert_eq!(resp, Response::Secret("hunter2".into()));
+        drop(client);
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn verify_password_accepts_correct_rejects_wrong() {
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let act = activity();
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+
+        write_message(
+            &mut client,
+            &Request::VerifyPassword {
+                password: "correct".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let ok: Response = read_message(&mut client).await.unwrap();
+        assert_eq!(ok, Response::Ok);
+
+        write_message(
+            &mut client,
+            &Request::VerifyPassword {
+                password: "nope".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let wrong: Response = read_message(&mut client).await.unwrap();
+        match wrong {
+            Response::Error(_) => {}
+            other => panic!("expected error, got {other:?}"),
+        }
         drop(client);
         let _ = task.await.unwrap();
     }

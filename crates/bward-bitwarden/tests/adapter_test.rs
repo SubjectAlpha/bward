@@ -324,6 +324,51 @@ fn cipher_with_valid_per_cipher_key_decrypts() {
 }
 
 #[test]
+fn reprompt_flag_maps_to_summary() {
+    let user = fixture_user_key();
+    let iv = [0u8; 16];
+    let empty_login = || {
+        Some(LoginItem {
+            username: None,
+            password: None,
+            password_revision_date: None,
+            totp: None,
+            uris: vec![],
+            autofill_on_page_load: None,
+            fido2_credentials: vec![],
+        })
+    };
+    let mut on = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&user.enc, &user.mac, iv, b"Protected"),
+    );
+    on.id = "c-on".into();
+    on.reprompt = 1;
+    on.login = empty_login();
+    let mut off = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&user.enc, &user.mac, iv, b"Plain"),
+    );
+    off.id = "c-off".into();
+    off.login = empty_login();
+
+    let mut sync = empty_sync(empty_profile());
+    sync.ciphers.push(on);
+    sync.ciphers.push(off);
+    let decrypted = convert(&sync, &user, &HashMap::new());
+
+    let by_id = |id: &str| {
+        decrypted
+            .items
+            .iter()
+            .find(|i| i.summary.id.0 == id)
+            .unwrap()
+    };
+    assert!(by_id("c-on").summary.reprompt);
+    assert!(!by_id("c-off").summary.reprompt);
+}
+
+#[test]
 fn custom_fields_decrypt_and_hidden_value_withheld_from_summary() {
     let user = fixture_user_key();
     let iv = [0x33u8; 16];

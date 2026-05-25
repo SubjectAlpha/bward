@@ -6,7 +6,30 @@ use bward_core::VaultItemSummary;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::screens::{agent_died, confirm, kind_picker, login, mfa, setup, unlock};
-use crate::widgets::{DetailState, FormState, ItemFilter, Toast, TreeWidget};
+use crate::widgets::{DetailState, FormState, ItemFilter, TextInput, Toast, TreeWidget};
+
+/// Inline master-password prompt shown over the main screen when revealing or
+/// copying an item flagged for reprompt.
+#[derive(Debug)]
+pub struct RepromptPrompt {
+    pub input: TextInput,
+    pub error: Option<String>,
+}
+
+impl Default for RepromptPrompt {
+    fn default() -> Self {
+        Self {
+            input: TextInput::new(true),
+            error: None,
+        }
+    }
+}
+
+impl RepromptPrompt {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
 
 // One `Screen` exists at a time (the app's current state), so the size
 // disparity between variants costs nothing — boxing would just add a
@@ -45,6 +68,8 @@ pub struct MainState {
     pub status: Option<String>,
     pub toast: Option<Toast>,
     pub last_tick: Option<Instant>,
+    /// Active master-password reprompt, if any. While set, it captures keys.
+    pub reprompt: Option<RepromptPrompt>,
 }
 
 impl MainState {
@@ -60,6 +85,7 @@ impl MainState {
             status: None,
             toast: None,
             last_tick: None,
+            reprompt: None,
         }
     }
 
@@ -236,6 +262,7 @@ mod tests {
             has_totp: false,
             has_notes: false,
             custom_fields: vec![],
+            reprompt: false,
             favorite: false,
             deleted: false,
         }

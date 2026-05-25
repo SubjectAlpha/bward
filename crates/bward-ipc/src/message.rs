@@ -37,6 +37,10 @@ pub enum Request {
     Unlock {
         password: String,
     },
+    /// Check a master password without unlocking — satisfies a per-item reprompt.
+    VerifyPassword {
+        password: String,
+    },
     Lock,
     Sync,
     ListItems,
@@ -120,6 +124,24 @@ mod tests {
         let json = serde_json::to_string(&resp).unwrap();
         let back: Response = serde_json::from_str(&json).unwrap();
         assert_eq!(back, resp);
+    }
+
+    #[test]
+    fn verify_password_request_roundtrips() {
+        let req = Request::VerifyPassword {
+            password: "hunter2".into(),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let back: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
+    }
+
+    #[test]
+    fn custom_field_variant_roundtrips() {
+        let f = Field::CustomField(3);
+        let json = serde_json::to_string(&f).unwrap();
+        let back: Field = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, f);
     }
 
     #[test]

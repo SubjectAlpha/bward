@@ -66,6 +66,7 @@ impl MockBackend {
                 org: None,
                 has_totp: true,
                 has_notes: false,
+                reprompt: false,
                 custom_fields: vec![],
                 favorite: false,
                 deleted: false,
@@ -92,6 +93,7 @@ impl MockBackend {
                 org: None,
                 has_totp: false,
                 has_notes: true,
+                reprompt: false,
                 custom_fields: vec![
                     CustomField {
                         name: "Account ID".into(),
@@ -140,6 +142,7 @@ impl MockBackend {
                 org: None,
                 has_totp: false,
                 has_notes: false,
+                reprompt: false,
                 custom_fields: vec![],
                 favorite: false,
                 deleted: false,
@@ -221,6 +224,7 @@ fn draft_to_vault_item(id: ItemId, draft: &ItemDraft) -> VaultItem {
             org: draft.org.clone(),
             has_totp,
             has_notes: draft.notes.as_deref().is_some_and(|n| !n.is_empty()),
+            reprompt: false,
             custom_fields: vec![],
             favorite: draft.favorite,
             deleted: false,
@@ -264,6 +268,10 @@ impl Backend for MockBackend {
 
     async fn lock(&mut self) {
         self.state = BackendState::Locked;
+    }
+
+    async fn verify_password(&self, password: &str) -> Result<bool> {
+        Ok(password == "correct")
     }
 
     async fn forget(&mut self) -> Result<()> {

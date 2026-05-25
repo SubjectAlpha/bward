@@ -44,6 +44,9 @@ pub struct DetailState {
     pub totp_display: Option<TotpDisplay>,
     /// Index into [`copyable_fields`] of the highlighted field (Detail pane).
     pub selected: usize,
+    /// Set once the master-password reprompt is satisfied for the current item
+    /// view; reset whenever the selection changes (DetailState is rebuilt).
+    pub reprompt_authorized: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -221,6 +224,7 @@ mod tests {
             has_totp: totp,
             has_notes: false,
             custom_fields: vec![],
+            reprompt: false,
             favorite: false,
             deleted: false,
         }

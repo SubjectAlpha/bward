@@ -87,6 +87,25 @@ pub fn render(f: &mut Frame<'_>, state: &MainState) {
         state.focus == Pane::Detail,
     );
 
+    // The reprompt overlay takes over the bottom rows when active.
+    if let Some(rp) = &state.reprompt {
+        if let Some(err) = &rp.error {
+            f.render_widget(Paragraph::new(format!("⚠ {err}")), rows[2]);
+        } else {
+            f.render_widget(
+                Paragraph::new("Master password required to view this item."),
+                rows[2],
+            );
+        }
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Length(18), Constraint::Min(1)])
+            .split(rows[3]);
+        f.render_widget(Paragraph::new("Master password "), cols[0]);
+        rp.input.render_into(cols[1], f, true);
+        return;
+    }
+
     toast::render(f, rows[2], state.toast.as_ref());
 
     let hint = match state.focus {

@@ -90,6 +90,10 @@ pub struct VaultItemSummary {
     /// text values inline and hidden values omitted (`value: None`).
     #[serde(default)]
     pub custom_fields: Vec<CustomField>,
+    /// Bitwarden "master password re-prompt" flag — the user must re-enter their
+    /// master password before this item's secrets are revealed or copied.
+    #[serde(default)]
+    pub reprompt: bool,
     #[serde(default)]
     pub favorite: bool,
     #[serde(default)]
@@ -261,6 +265,7 @@ mod draft_tests {
                 has_totp: true,
                 has_notes: true,
                 custom_fields: vec![],
+                reprompt: false,
                 favorite: true,
                 deleted: false,
             },
@@ -304,6 +309,7 @@ mod draft_tests {
                 has_totp: false,
                 has_notes: true,
                 custom_fields: vec![],
+                reprompt: false,
                 favorite: false,
                 deleted: false,
             },
@@ -391,6 +397,7 @@ mod tests {
             has_totp: true,
             has_notes: false,
             custom_fields: vec![],
+            reprompt: false,
             favorite: false,
             deleted: false,
         };

@@ -18,6 +18,7 @@ fn login_item() -> VaultItemSummary {
         has_totp: true,
         has_notes: false,
         custom_fields: vec![],
+        reprompt: false,
         favorite: false,
         deleted: false,
     }
@@ -36,6 +37,7 @@ fn card_item() -> VaultItemSummary {
         has_totp: false,
         has_notes: false,
         custom_fields: vec![],
+        reprompt: false,
         favorite: false,
         deleted: false,
     }

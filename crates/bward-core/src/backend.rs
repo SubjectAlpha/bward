@@ -12,6 +12,10 @@ pub trait Backend: Send {
     async fn submit_mfa(&mut self, code: &str, method: MfaMethod) -> Result<()>;
     async fn unlock(&mut self, password: &str) -> Result<()>;
     async fn lock(&mut self);
+
+    /// Check a master password without changing state. Used to satisfy the
+    /// per-item master-password reprompt before revealing a protected item.
+    async fn verify_password(&self, password: &str) -> Result<bool>;
     async fn sync(&mut self) -> Result<()>;
 
     /// Forget the current account: drop any cached vault/session and reset to

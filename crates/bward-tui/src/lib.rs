@@ -507,6 +507,11 @@ async fn handle_main<B: Backend>(
 ) -> Result<Transition> {
     use crossterm::event::KeyCode::*;
 
+    // While the reprompt is open it captures every key.
+    if state.reprompt.is_some() {
+        return handle_reprompt_key(state, key, ui).await;
+    }
+
     if key.code == Tab {
         state.cycle_focus();
         return Ok(Transition::Stay);
@@ -547,12 +552,18 @@ async fn handle_main<B: Backend>(
             Char('j') | Down => state.detail_down(),
             Char('k') | Up => state.detail_up(),
             Char(' ') => {
+                if gate_reprompt(state) {
+                    return Ok(Transition::Stay);
+                }
                 state.detail.revealed = !state.detail.revealed;
                 if state.detail.revealed {
                     reveal_secrets(state, ui).await?;
                 }
             }
             Char('c') => {
+                if gate_reprompt(state) {
+                    return Ok(Transition::Stay);
+                }
                 if let Some(key) = state.selected_item().and_then(|item| {
                     crate::widgets::detail::copyable_fields(item)
                         .get(state.detail.selected)
@@ -598,6 +609,9 @@ async fn handle_main<B: Backend>(
             Ok(Transition::Stay)
         }
         Char(' ') => {
+            if gate_reprompt(state) {
+                return Ok(Transition::Stay);
+            }
             state.detail.revealed = !state.detail.revealed;
             if state.detail.revealed {
                 reveal_secrets(state, ui).await?;
@@ -607,6 +621,9 @@ async fn handle_main<B: Backend>(
         // `c` and `p` both copy the password (the common case). Other fields are
         // copied from the detail pane (Tab to it, j/k to select, c to copy).
         Char('c') | Char('p') => {
+            if gate_reprompt(state) {
+                return Ok(Transition::Stay);
+            }
             copy_field(
                 state,
                 ui,
@@ -619,6 +636,9 @@ async fn handle_main<B: Backend>(
             Ok(Transition::Stay)
         }
         Char('u') => {
+            if gate_reprompt(state) {
+                return Ok(Transition::Stay);
+            }
             if let Some(item) = state.selected_item() {
                 if let Some(u) = item.username.clone() {
                     clipboard
@@ -836,6 +856,66 @@ async fn reveal_secrets<B: Backend>(state: &mut MainState, ui: &mut Ui<'_, B>) -
         }
     }
     Ok(())
+}
+
+/// If the selected item needs a master-password reprompt that hasn't been
+/// satisfied for this view, open the prompt and return true so the caller
+/// aborts the secret action.
+fn gate_reprompt(state: &mut MainState) -> bool {
+    let needs = state.selected_item().is_some_and(|i| i.reprompt) && !state.detail.reprompt_authorized;
+    if needs && state.reprompt.is_none() {
+        state.reprompt = Some(crate::app::RepromptPrompt::new());
+    }
+    needs
+}
+
+/// Handle a key while the reprompt overlay is open. Enter verifies the master
+/// password (one offline check); on success the current item is authorized for
+/// this view. Esc cancels.
+async fn handle_reprompt_key<B: Backend>(
+    state: &mut MainState,
+    key: crossterm::event::KeyEvent,
+    ui: &mut Ui<'_, B>,
+) -> Result<Transition> {
+    use crossterm::event::KeyCode::*;
+    match key.code {
+        Esc => state.reprompt = None,
+        Enter => {
+            let pw = match &state.reprompt {
+                Some(rp) => rp.input.value().to_string(),
+                None => return Ok(Transition::Stay),
+            };
+            if pw.is_empty() {
+                if let Some(rp) = state.reprompt.as_mut() {
+                    rp.error = Some("master password is required".into());
+                }
+                return Ok(Transition::Stay);
+            }
+            match ui
+                .request(&Request::VerifyPassword { password: pw }, "Verifying…")
+                .await?
+            {
+                Response::Ok => {
+                    state.detail.reprompt_authorized = true;
+                    state.reprompt = None;
+                    state.toast = Some(Toast::info("verified — repeat to view/copy"));
+                }
+                Response::Error(e) => {
+                    if let Some(rp) = state.reprompt.as_mut() {
+                        rp.input.clear();
+                        rp.error = Some(e);
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {
+            if let Some(rp) = state.reprompt.as_mut() {
+                rp.input.handle_key(key);
+            }
+        }
+    }
+    Ok(Transition::Stay)
 }
 
 /// Copy the field highlighted in the detail pane: Username/URI come from the
@@ -1145,5 +1225,58 @@ async fn handle_agent_died<B: Backend>(
             let fresh = decide_initial_screen(ui).await?;
             Ok(Transition::Goto(fresh))
         }
+    }
+}
+
+#[cfg(test)]
+mod reprompt_tests {
+    use super::*;
+    use crate::app::MainState;
+    use crate::widgets::TreeWidget;
+    use bward_core::{ItemId, ItemKind, VaultItemSummary};
+
+    fn item(reprompt: bool) -> VaultItemSummary {
+        VaultItemSummary {
+            id: ItemId::new("i1"),
+            name: "Bank".into(),
+            username: None,
+            uri_host: None,
+            uri_hosts: vec![],
+            kind: ItemKind::Login,
+            folder: None,
+            org: None,
+            has_totp: false,
+            has_notes: false,
+            custom_fields: vec![],
+            reprompt,
+            favorite: false,
+            deleted: false,
+        }
+    }
+
+    fn main_state(reprompt: bool) -> MainState {
+        MainState::new(vec![item(reprompt)], TreeWidget::from_data(&[], &[]))
+    }
+
+    #[test]
+    fn gate_opens_prompt_for_reprompt_item() {
+        let mut s = main_state(true);
+        assert!(gate_reprompt(&mut s));
+        assert!(s.reprompt.is_some());
+    }
+
+    #[test]
+    fn gate_passes_after_authorized() {
+        let mut s = main_state(true);
+        s.detail.reprompt_authorized = true;
+        assert!(!gate_reprompt(&mut s));
+        assert!(s.reprompt.is_none());
+    }
+
+    #[test]
+    fn gate_passes_for_non_reprompt_item() {
+        let mut s = main_state(false);
+        assert!(!gate_reprompt(&mut s));
+        assert!(s.reprompt.is_none());
     }
 }

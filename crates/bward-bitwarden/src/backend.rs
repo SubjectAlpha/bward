@@ -445,6 +445,12 @@ impl Backend for BitwardenBackend {
         Ok(())
     }
 
+    async fn verify_password(&self, password: &str) -> CoreResult<bool> {
+        // Offline check: the master password is what decrypts the local account
+        // envelope. One Argon2id, no state change.
+        Ok(load_account(&self.paths.account, password).is_ok())
+    }
+
     async fn lock(&mut self) {
         if let State::Unlocked { .. } = std::mem::replace(&mut self.state, State::LoggedOut) {
             self.state = State::Locked;
