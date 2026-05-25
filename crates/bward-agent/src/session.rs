@@ -343,7 +343,10 @@ fn get_field(item: &VaultItem, field: &Field) -> Result<String, CoreError> {
         (VaultItemData::Login(l), Field::Password) => {
             l.password.clone().ok_or_else(|| missing("password"))
         }
-        (VaultItemData::Note(n), Field::NoteBody) => Ok(n.body.clone()),
+        // Notes live in the side `notes` field on every kind (a secure note's
+        // body mirrors it). Match the field first so login/card/identity notes
+        // resolve too — not just secure notes.
+        (_, Field::NoteBody) => Ok(item.notes.clone().unwrap_or_default()),
         (VaultItemData::Card(c), Field::CardNumber) => {
             c.number.clone().ok_or_else(|| missing("number"))
         }
@@ -444,6 +447,39 @@ mod tests {
         .unwrap();
         let resp: Response = read_message(&mut client).await.unwrap();
         assert_eq!(resp, Response::Secret("hunter2".into()));
+        drop(client);
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn get_secret_notebody_works_on_a_login_with_side_notes() {
+        // Regression: NoteBody was only resolved for secure notes, so revealing
+        // a login's side notes returned a field/kind mismatch error.
+        let tmp = tempfile::tempdir().unwrap();
+        let backend = shared(MockBackend::unlocked_with_fixtures());
+        let config = config_in(&tmp);
+        let act = activity();
+        let (mut client, mut server) = duplex(8192);
+        let task = tokio::spawn({
+            let backend = backend.clone();
+            let config = config.clone();
+            let act = act.clone();
+            async move { serve(&mut server, backend, config, act).await.unwrap() }
+        });
+        write_message(
+            &mut client,
+            &Request::GetSecret {
+                item_id: ItemId::new("i-github"), // a Login with notes
+                field: Field::NoteBody,
+            },
+        )
+        .await
+        .unwrap();
+        let resp: Response = read_message(&mut client).await.unwrap();
+        assert_eq!(
+            resp,
+            Response::Secret("personal access tokens live in 1password".into())
+        );
         drop(client);
         let _ = task.await.unwrap();
     }
