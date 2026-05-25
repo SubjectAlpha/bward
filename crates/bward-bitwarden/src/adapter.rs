@@ -171,12 +171,21 @@ fn decrypt_cipher(
         },
     };
 
-    let name = fk.decrypt(&Some(cipher.name.clone()))?;
+    let name = match fk.decrypt(&Some(cipher.name.clone())) {
+        Some(n) => n,
+        None => {
+            warn!("cipher {} name failed to decrypt; skipping", cipher.id);
+            return None;
+        }
+    };
     let notes = fk.decrypt(&cipher.notes);
 
     let (kind, data) = match cipher.kind {
         CipherType::Login => {
-            let login = cipher.login.as_ref()?;
+            let Some(login) = cipher.login.as_ref() else {
+                warn!("login cipher {} has no login object; skipping", cipher.id);
+                return None;
+            };
             let totp_secret = fk.decrypt(&login.totp);
             let uris = login
                 .uris
