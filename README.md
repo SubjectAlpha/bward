@@ -81,22 +81,28 @@ Useful flags (global): `--socket <path>` to override the agent socket, and
 
 ### Keybindings
 
-`Tab` cycles focus through **sidebar → table → detail**. `q` quits from any
-pane; `/` starts a search.
+Two presets, selected by `keybinds` in the config file (default `vim`). Arrow
+keys, `Tab`, `Enter`, and `Esc` work in both. The tables below show the **vim**
+preset; in **nano** mode, `j/k/h/l` and the single-letter actions are replaced
+by arrow navigation and Ctrl-chords (the footer hint bar always reflects the
+active mode).
 
-| Pane | Keys |
-| --- | --- |
-| Global | `Tab` next pane · `q` quit · `t` cycle item-type filter |
-| Sidebar | `j`/`k` move (filters as you go) · `Space`/`Enter` expand/collapse · `h`/`l` collapse/expand |
-| Item list | `j`/`k` move · `/` search · `c` copy password · `u` copy username · `Space` reveal · `Enter`/`o` open URL · `n` new · `E` edit · `D` delete · `R` restore · `Q` lock & quit |
-| Detail | `j`/`k` field · `c` copy field · `Space` reveal |
-| Search | type to filter · `Enter` done · `Esc` clear |
+`Tab` cycles focus through **sidebar → table → detail**. `q` (nano `^X`) quits
+from any pane; `/` (nano `^W`) starts a search.
+
+| Pane | Vim keys | Nano equivalents |
+| --- | --- | --- |
+| Global | `Tab` next pane · `q` quit · `t` cycle item-type filter | `Tab` · `^X` · `^F` |
+| Sidebar | `j`/`k` move · `Space`/`Enter` expand/collapse · `h`/`l` collapse/expand | arrows |
+| Item list | `j`/`k` move · `/` search · `c` copy password · `u` copy username · `Space` reveal · `Enter`/`o` open URL · `n` new · `E` edit · `D` delete · `R` restore · `Q` lock & quit | arrows · `^W` · `^C` · `^U` · `Space` · `Enter`/`^O` · `^N` · `^E` · `^D` · `^T` · `^L` |
+| Detail | `j`/`k` field · `c` copy field · `Space` reveal | arrows · `^C` · `Space` |
+| Search | type to filter · `Enter` done · `Esc` clear | (same) |
 
 ## Configuration & data
 
 | Path | Contents |
 | --- | --- |
-| `$XDG_CONFIG_HOME/bward/config.toml` | server URL, email, auto-lock minutes, device id |
+| `$XDG_CONFIG_HOME/bward/config.toml` | server URL, email, auto-lock minutes, `keybinds` (`vim`\|`nano`), device id |
 | `$XDG_DATA_HOME/bward/account.enc` | encrypted session + vault cache |
 | `$XDG_RUNTIME_DIR/bward-agent.sock` | agent IPC socket (private dir) |
 
