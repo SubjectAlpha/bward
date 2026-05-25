@@ -267,7 +267,10 @@ mod tests {
         assert_eq!(uris[1].1, FieldKey::Uri(1));
 
         let state = DetailState::default();
-        assert_eq!(display_value(&FieldKey::Uri(1), &item, &state), "b.example.com");
+        assert_eq!(
+            display_value(&FieldKey::Uri(1), &item, &state),
+            "b.example.com"
+        );
     }
 
     #[test]
@@ -311,7 +314,10 @@ mod tests {
 
         let mut state = DetailState::default();
         // Text custom field shows its value straight from the summary.
-        assert_eq!(display_value(&FieldKey::CustomField(0), &item, &state), "prod");
+        assert_eq!(
+            display_value(&FieldKey::CustomField(0), &item, &state),
+            "prod"
+        );
         // Hidden one is masked until revealed + cached.
         assert_eq!(
             display_value(&FieldKey::CustomField(1), &item, &state),
@@ -344,10 +350,7 @@ mod tests {
         );
         // Revealed → first line with an ellipsis (more lines follow).
         state.revealed = true;
-        assert_eq!(
-            display_value(&FieldKey::Notes, &item, &state),
-            "line one …"
-        );
+        assert_eq!(display_value(&FieldKey::Notes, &item, &state), "line one …");
     }
 
     #[test]

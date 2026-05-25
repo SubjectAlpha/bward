@@ -150,10 +150,10 @@ impl MainState {
     }
 
     pub fn clear_expired_toast(&mut self) {
-        if let Some(t) = &self.toast {
-            if t.is_expired() {
-                self.toast = None;
-            }
+        if let Some(t) = &self.toast
+            && t.is_expired()
+        {
+            self.toast = None;
         }
     }
 

@@ -151,10 +151,10 @@ pub async fn start(backend: SharedBackend, stop: Arc<Notify>) {
 fn open_tui() {
     let prog = tui_program();
     let mut candidates: Vec<(String, Vec<String>)> = Vec::new();
-    if let Ok(t) = std::env::var("TERMINAL") {
-        if !t.is_empty() {
-            candidates.push((t, vec!["-e".into(), prog.clone()]));
-        }
+    if let Ok(t) = std::env::var("TERMINAL")
+        && !t.is_empty()
+    {
+        candidates.push((t, vec!["-e".into(), prog.clone()]));
     }
     for term in [
         "kitty",

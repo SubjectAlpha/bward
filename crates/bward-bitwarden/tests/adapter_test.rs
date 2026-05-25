@@ -513,7 +513,12 @@ fn same_named_ciphers_with_and_without_cipher_key_both_appear() {
     let decrypted = convert(&sync, &user, &HashMap::new());
 
     assert_eq!(decrypted.items.len(), 2);
-    assert!(decrypted.items.iter().all(|i| i.summary.name == "Cloudflare"));
+    assert!(
+        decrypted
+            .items
+            .iter()
+            .all(|i| i.summary.name == "Cloudflare")
+    );
 }
 
 #[test]

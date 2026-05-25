@@ -313,10 +313,10 @@ impl FormState {
     }
 
     fn select_choice(&mut self, key: FieldId, want: &ChoiceValue) {
-        if let Some(FieldInput::Choice { options, selected }) = self.field_mut(key) {
-            if let Some(pos) = options.iter().position(|(_, v)| v == want) {
-                *selected = pos;
-            }
+        if let Some(FieldInput::Choice { options, selected }) = self.field_mut(key)
+            && let Some(pos) = options.iter().position(|(_, v)| v == want)
+        {
+            *selected = pos;
         }
     }
 

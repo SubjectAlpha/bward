@@ -132,10 +132,10 @@ impl TreeWidget {
                 has_children: false,
             });
         }
-        if !personal_folders.is_empty() {
-            if let Some(n) = nodes.iter_mut().find(|n| n.id == vault_id) {
-                n.has_children = true;
-            }
+        if !personal_folders.is_empty()
+            && let Some(n) = nodes.iter_mut().find(|n| n.id == vault_id)
+        {
+            n.has_children = true;
         }
 
         for org in orgs {
@@ -164,10 +164,10 @@ impl TreeWidget {
                     has_children: false,
                 });
             }
-            if !org_folders.is_empty() {
-                if let Some(n) = nodes.iter_mut().find(|n| n.id == oid) {
-                    n.has_children = true;
-                }
+            if !org_folders.is_empty()
+                && let Some(n) = nodes.iter_mut().find(|n| n.id == oid)
+            {
+                n.has_children = true;
             }
         }
 
@@ -190,10 +190,10 @@ impl TreeWidget {
     fn visible_indices(&self) -> Vec<usize> {
         let mut out = Vec::with_capacity(self.nodes.len());
         for (i, n) in self.nodes.iter().enumerate() {
-            if let Some(parent_id) = &n.parent {
-                if !self.expanded.contains(parent_id) {
-                    continue;
-                }
+            if let Some(parent_id) = &n.parent
+                && !self.expanded.contains(parent_id)
+            {
+                continue;
             }
             out.push(i);
         }
@@ -247,11 +247,11 @@ impl TreeWidget {
                 if self.expanded.contains(&id) {
                     self.expanded.remove(&id);
                     return TreeAction::SelectionChanged;
-                } else if let Some(parent_id) = self.nodes[node_idx].parent.clone() {
-                    if let Some(pi) = visible.iter().position(|&i| self.nodes[i].id == parent_id) {
-                        self.selected = pi;
-                        return TreeAction::SelectionChanged;
-                    }
+                } else if let Some(parent_id) = self.nodes[node_idx].parent.clone()
+                    && let Some(pi) = visible.iter().position(|&i| self.nodes[i].id == parent_id)
+                {
+                    self.selected = pi;
+                    return TreeAction::SelectionChanged;
                 }
             }
             _ => {}
@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(t.item_filter(), ItemFilter::All);
     }
 
-    use crate::keymap::{Context, Keymap, KeybindMode};
+    use crate::keymap::{Context, KeybindMode, Keymap};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     /// Drive a key through the vim keymap (as the live app does) into the tree.

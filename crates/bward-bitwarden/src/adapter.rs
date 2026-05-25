@@ -248,7 +248,10 @@ fn decrypt_cipher(
     let (username, uri_hosts) = match &data {
         VaultItemData::Login(l) => (
             l.username.clone(),
-            l.uris.iter().filter_map(|u| extract_host(u)).collect::<Vec<_>>(),
+            l.uris
+                .iter()
+                .filter_map(|u| extract_host(u))
+                .collect::<Vec<_>>(),
         ),
         _ => (None, Vec::new()),
     };

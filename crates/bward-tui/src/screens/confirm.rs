@@ -93,19 +93,28 @@ mod tests {
     #[test]
     fn y_confirms() {
         let s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&s, k(KeyCode::Char('y')), &km()), ConfirmOutcome::Yes);
+        assert_eq!(
+            handle_key(&s, k(KeyCode::Char('y')), &km()),
+            ConfirmOutcome::Yes
+        );
     }
 
     #[test]
     fn n_and_esc_decline() {
         let s = ConfirmState::delete("x", PendingAction::PermanentDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&s, k(KeyCode::Char('n')), &km()), ConfirmOutcome::No);
+        assert_eq!(
+            handle_key(&s, k(KeyCode::Char('n')), &km()),
+            ConfirmOutcome::No
+        );
         assert_eq!(handle_key(&s, k(KeyCode::Esc), &km()), ConfirmOutcome::No);
     }
 
     #[test]
     fn enter_confirms() {
         let s = ConfirmState::delete("x", PendingAction::SoftDelete(ItemId::new("i1")));
-        assert_eq!(handle_key(&s, k(KeyCode::Enter), &km()), ConfirmOutcome::Yes);
+        assert_eq!(
+            handle_key(&s, k(KeyCode::Enter), &km()),
+            ConfirmOutcome::Yes
+        );
     }
 }

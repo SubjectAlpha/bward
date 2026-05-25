@@ -21,12 +21,12 @@ impl Clipboard for WaylandClipboard {
         if targets.clipboard {
             wl_copy(text, false)?;
         }
-        if targets.primary {
-            if let Err(e) = wl_copy(text, true) {
-                tracing::debug!(
-                    "wl-copy --primary failed (compositor may lack primary-selection-v1): {e}"
-                );
-            }
+        if targets.primary
+            && let Err(e) = wl_copy(text, true)
+        {
+            tracing::debug!(
+                "wl-copy --primary failed (compositor may lack primary-selection-v1): {e}"
+            );
         }
         Ok(())
     }

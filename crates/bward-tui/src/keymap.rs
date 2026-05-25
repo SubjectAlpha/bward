@@ -443,19 +443,34 @@ mod tests {
         assert_eq!(km.action(Context::List, k('c')), None);
         assert_eq!(km.action(Context::List, k('q')), None);
         // Chords + arrows do.
-        assert_eq!(km.action(Context::List, ck('c')), Some(Action::CopyPassword));
+        assert_eq!(
+            km.action(Context::List, ck('c')),
+            Some(Action::CopyPassword)
+        );
         assert_eq!(km.action(Context::List, ck('w')), Some(Action::Search));
         assert_eq!(km.action(Context::List, ck('x')), Some(Action::Quit));
-        assert_eq!(km.action(Context::List, code(KeyCode::Down)), Some(Action::NavDown));
+        assert_eq!(
+            km.action(Context::List, code(KeyCode::Down)),
+            Some(Action::NavDown)
+        );
     }
 
     #[test]
     fn arrows_and_tab_work_in_both_modes() {
         for mode in [KeybindMode::Vim, KeybindMode::Nano] {
             let km = Keymap::new(mode);
-            assert_eq!(km.action(Context::List, code(KeyCode::Down)), Some(Action::NavDown));
-            assert_eq!(km.action(Context::List, code(KeyCode::Tab)), Some(Action::CycleFocus));
-            assert_eq!(km.action(Context::Tree, code(KeyCode::Enter)), Some(Action::TreeToggle));
+            assert_eq!(
+                km.action(Context::List, code(KeyCode::Down)),
+                Some(Action::NavDown)
+            );
+            assert_eq!(
+                km.action(Context::List, code(KeyCode::Tab)),
+                Some(Action::CycleFocus)
+            );
+            assert_eq!(
+                km.action(Context::Tree, code(KeyCode::Enter)),
+                Some(Action::TreeToggle)
+            );
         }
     }
 
@@ -465,7 +480,10 @@ mod tests {
         assert_eq!(vim.action(Context::Detail, k('c')), Some(Action::CopyField));
         let nano = Keymap::new(KeybindMode::Nano);
         assert_eq!(nano.action(Context::Detail, k('c')), None);
-        assert_eq!(nano.action(Context::Detail, ck('c')), Some(Action::CopyField));
+        assert_eq!(
+            nano.action(Context::Detail, ck('c')),
+            Some(Action::CopyField)
+        );
     }
 
     #[test]
@@ -498,9 +516,15 @@ mod tests {
     fn auth_command_keys_identical_across_modes() {
         for mode in [KeybindMode::Vim, KeybindMode::Nano] {
             let km = Keymap::new(mode);
-            assert_eq!(km.action(Context::Login, code(KeyCode::Enter)), Some(Action::Submit));
+            assert_eq!(
+                km.action(Context::Login, code(KeyCode::Enter)),
+                Some(Action::Submit)
+            );
             assert_eq!(km.action(Context::Login, ck('c')), Some(Action::Cancel));
-            assert_eq!(km.action(Context::Login, ck('d')), Some(Action::ForgetAccount));
+            assert_eq!(
+                km.action(Context::Login, ck('d')),
+                Some(Action::ForgetAccount)
+            );
             assert_eq!(km.action(Context::Mfa, k('x')), Some(Action::ToggleTrust));
         }
     }

@@ -876,7 +876,8 @@ async fn reveal_secrets<B: Backend>(state: &mut MainState, ui: &mut Ui<'_, B>) -
 /// satisfied for this view, open the prompt and return true so the caller
 /// aborts the secret action.
 fn gate_reprompt(state: &mut MainState) -> bool {
-    let needs = state.selected_item().is_some_and(|i| i.reprompt) && !state.detail.reprompt_authorized;
+    let needs =
+        state.selected_item().is_some_and(|i| i.reprompt) && !state.detail.reprompt_authorized;
     if needs && state.reprompt.is_none() {
         state.reprompt = Some(crate::app::RepromptPrompt::new());
     }
