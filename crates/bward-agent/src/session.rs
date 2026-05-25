@@ -298,6 +298,7 @@ async fn handle(backend: &SharedBackend, config: &ConfigSource, req: Request) ->
                 server_url: server,
                 email,
                 auto_lock_minutes: 15,
+                keybinds: bward_core::KeybindMode::default(),
                 device_identifier: None,
             };
             match cfg.save_to(&config.path) {
@@ -614,6 +615,7 @@ mod tests {
             server_url: "https://x".into(),
             email: "me@y".into(),
             auto_lock_minutes: 15,
+            keybinds: bward_core::KeybindMode::default(),
             device_identifier: None,
         }
         .save_to(&config.path)

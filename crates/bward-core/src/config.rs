@@ -6,12 +6,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
+/// Which keybinding preset the TUI uses. `Vim` is the default and matches the
+/// historical bindings (j/k/h/l + single-letter actions); `Nano` uses arrow
+/// navigation and Ctrl-chord actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeybindMode {
+    #[default]
+    Vim,
+    Nano,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     pub server_url: String,
     pub email: String,
     #[serde(default = "default_auto_lock_minutes")]
     pub auto_lock_minutes: u32,
+    /// TUI keybinding preset. Defaults to Vim so existing configs are unchanged.
+    #[serde(default)]
+    pub keybinds: KeybindMode,
     /// Stable per-installation UUID. Persisted across runs so trust-device
     /// tokens stay valid. Generated lazily by `ensure_device_id`.
     #[serde(default)]
@@ -131,6 +145,7 @@ mod tests {
             server_url: "https://vault.bitwarden.com".into(),
             email: "me@example.com".into(),
             auto_lock_minutes: 15,
+            keybinds: KeybindMode::Vim,
             device_identifier: None,
         }
     }
@@ -170,6 +185,28 @@ mod tests {
         assert_eq!(cfg.auto_lock_minutes, 15);
     }
 
+    #[test]
+    fn keybinds_defaults_to_vim_when_missing() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("c.toml");
+        std::fs::write(&path, "server_url = \"x\"\nemail = \"y\"\n").unwrap();
+        let cfg = Config::load_from(&path).unwrap().unwrap();
+        assert_eq!(cfg.keybinds, KeybindMode::Vim);
+    }
+
+    #[test]
+    fn keybinds_parses_nano_lowercase() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("c.toml");
+        std::fs::write(
+            &path,
+            "server_url = \"x\"\nemail = \"y\"\nkeybinds = \"nano\"\n",
+        )
+        .unwrap();
+        let cfg = Config::load_from(&path).unwrap().unwrap();
+        assert_eq!(cfg.keybinds, KeybindMode::Nano);
+    }
+
     #[cfg(unix)]
     #[test]
     fn save_sets_file_mode_600() {
@@ -202,6 +239,7 @@ mod tests {
             server_url: "https://x".into(),
             email: "me@x".into(),
             auto_lock_minutes: 15,
+            keybinds: KeybindMode::Vim,
             device_identifier: None,
         };
         cfg.save_to(&path).unwrap();
@@ -222,6 +260,7 @@ mod tests {
             server_url: "https://x".into(),
             email: "me@x".into(),
             auto_lock_minutes: 15,
+            keybinds: KeybindMode::Vim,
             device_identifier: Some("fixed-uuid".into()),
         };
         cfg.save_to(&path).unwrap();

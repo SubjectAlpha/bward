@@ -9,6 +9,6 @@ pub mod types;
 pub mod mock;
 
 pub use backend::Backend;
-pub use config::Config;
+pub use config::{Config, KeybindMode};
 pub use error::{Error, Result};
 pub use types::*;
