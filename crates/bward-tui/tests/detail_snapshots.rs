@@ -72,10 +72,8 @@ fn login_masked_default() {
 
 #[test]
 fn login_revealed_with_totp() {
-    let mut state = DetailState {
-        revealed: true,
-        ..Default::default()
-    };
+    let mut state = DetailState::default();
+    state.revealed.insert(FieldKey::Password);
     state.cached_secrets.insert(
         FieldKey::Password,
         zeroize::Zeroizing::new("hunter2".to_string()),

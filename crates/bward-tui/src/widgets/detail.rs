@@ -5,7 +5,7 @@
 //! come from a `cached_secrets` map populated by the caller via
 //! `Request::GetSecret`; masked when absent or when `revealed == false`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bward_core::{ItemKind, VaultItemSummary};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -37,7 +37,9 @@ pub enum FieldKey {
 
 #[derive(Debug, Default)]
 pub struct DetailState {
-    pub revealed: bool,
+    /// Fields the user has explicitly revealed (Space) — reveal is per-field, so
+    /// revealing the password doesn't also unmask notes or custom fields.
+    pub revealed: HashSet<FieldKey>,
     /// Decrypted secret values fetched on demand. Wrapped in `Zeroizing` so the
     /// plaintext is wiped from memory when an entry is dropped or the map clears.
     pub cached_secrets: HashMap<FieldKey, Zeroizing<String>>,
@@ -116,32 +118,25 @@ fn display_value(key: &FieldKey, item: &VaultItemSummary, state: &DetailState) -
             Some(t) => format!("{}   ⏱ {}s", t.code, t.seconds_remaining),
             None => "fetching…".into(),
         },
-        FieldKey::CardNumber => match (cached, state.revealed) {
+        FieldKey::CardNumber => match (cached, state.revealed.contains(key)) {
             (Some(s), true) => format_card_number(s),
-            (Some(_), false) => "•••• •••• •••• ••••".into(),
-            (None, _) => "•••• •••• •••• ••••".into(),
+            _ => "•••• •••• •••• ••••".into(),
         },
-        FieldKey::Password | FieldKey::CardCvv => match (cached, state.revealed) {
+        FieldKey::Password | FieldKey::CardCvv => match (cached, state.revealed.contains(key)) {
             (Some(s), true) => s.to_string(),
             _ => "••••••••".into(),
         },
-        // Notes are reveal-gated like other secrets; show the first line only
-        // (with an ellipsis when the note has more), full text via copy.
-        FieldKey::Notes => match (cached, state.revealed) {
-            (Some(s), true) => {
-                let first = s.lines().next().unwrap_or("");
-                if s.lines().nth(1).is_some() {
-                    format!("{first} …")
-                } else {
-                    first.to_string()
-                }
-            }
+        // Notes are reveal-gated; once revealed show the text as a single line
+        // (newlines flattened to spaces, clipped to the pane width). Full,
+        // multi-line text is available via copy.
+        FieldKey::Notes => match (cached, state.revealed.contains(key)) {
+            (Some(s), true) => flatten_note(s),
             _ => "•••••• (Space to reveal)".into(),
         },
         // Custom fields: hidden ones are reveal-gated like passwords; text
         // ones carry their value inline on the summary.
         FieldKey::CustomField(i) => match item.custom_fields.get(*i) {
-            Some(f) if f.hidden => match (cached, state.revealed) {
+            Some(f) if f.hidden => match (cached, state.revealed.contains(key)) {
                 (Some(s), true) => s.to_string(),
                 _ => "••••••••".into(),
             },
@@ -153,6 +148,22 @@ fn display_value(key: &FieldKey, item: &VaultItemSummary, state: &DetailState) -
             Some(s) => s.lines().next().unwrap_or("").to_string(),
             None => "(c to copy)".into(),
         },
+    }
+}
+
+/// Collapse a (possibly multi-line) note into one display line: trim each line,
+/// drop blank ones, join with spaces. The detail pane clips to its width.
+fn flatten_note(s: &str) -> String {
+    let flat = s
+        .split('\n')
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if flat.is_empty() {
+        "(empty note)".into()
+    } else {
+        flat
     }
 }
 
@@ -323,11 +334,11 @@ mod tests {
             display_value(&FieldKey::CustomField(1), &item, &state),
             "••••••••"
         );
-        state.revealed = true;
         state.cached_secrets.insert(
             FieldKey::CustomField(1),
             Zeroizing::new("sk-secret".to_string()),
         );
+        state.revealed.insert(FieldKey::CustomField(1));
         assert_eq!(
             display_value(&FieldKey::CustomField(1), &item, &state),
             "sk-secret"
@@ -335,28 +346,51 @@ mod tests {
     }
 
     #[test]
-    fn notes_masked_until_revealed_then_shows_first_line() {
+    fn reveal_is_per_field_not_global() {
+        // Revealing the password must not also unmask a cached note.
+        let mut item = login(Some("u"), false, None);
+        item.has_notes = true;
+        let mut state = DetailState::default();
+        state
+            .cached_secrets
+            .insert(FieldKey::Password, Zeroizing::new("pw".into()));
+        state
+            .cached_secrets
+            .insert(FieldKey::Notes, Zeroizing::new("secret note".into()));
+        state.revealed.insert(FieldKey::Password);
+        assert_eq!(display_value(&FieldKey::Password, &item, &state), "pw");
+        assert_eq!(
+            display_value(&FieldKey::Notes, &item, &state),
+            "•••••• (Space to reveal)"
+        );
+    }
+
+    #[test]
+    fn notes_masked_until_revealed_then_shows_flattened_text() {
         let mut item = login(None, false, None);
         item.has_notes = true;
         let mut state = DetailState::default();
         state.cached_secrets.insert(
             FieldKey::Notes,
-            Zeroizing::new("line one\nline two".to_string()),
+            Zeroizing::new("\nline one\nline two".to_string()),
         );
         // Cached but not revealed → masked.
         assert_eq!(
             display_value(&FieldKey::Notes, &item, &state),
             "•••••• (Space to reveal)"
         );
-        // Revealed → first line with an ellipsis (more lines follow).
-        state.revealed = true;
-        assert_eq!(display_value(&FieldKey::Notes, &item, &state), "line one …");
+        // Revealed → flattened content (leading blank line dropped, not "…").
+        state.revealed.insert(FieldKey::Notes);
+        assert_eq!(
+            display_value(&FieldKey::Notes, &item, &state),
+            "line one line two"
+        );
     }
 
     #[test]
     fn detail_state_default_is_unrevealed_no_secrets() {
         let s = DetailState::default();
-        assert!(!s.revealed);
+        assert!(s.revealed.is_empty());
         assert!(s.cached_secrets.is_empty());
         assert_eq!(s.selected, 0);
     }

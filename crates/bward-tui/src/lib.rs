@@ -576,7 +576,9 @@ async fn handle_main<B: Backend>(
                 if gate_reprompt(state) {
                     return Ok(Transition::Stay);
                 }
-                toggle_reveal(state, ui).await?;
+                if let Some(fk) = selected_field_key(state) {
+                    reveal_field(state, ui, fk).await?;
+                }
             }
             Some(Action::CopyField) => {
                 if gate_reprompt(state) {
@@ -629,7 +631,9 @@ async fn handle_main<B: Backend>(
             if gate_reprompt(state) {
                 return Ok(Transition::Stay);
             }
-            toggle_reveal(state, ui).await?;
+            if let Some(fk) = primary_gated_field(state) {
+                reveal_field(state, ui, fk).await?;
+            }
             Ok(Transition::Stay)
         }
         Some(Action::CopyPassword) => {
@@ -821,63 +825,87 @@ async fn copy_field<B: Backend>(
     Ok(())
 }
 
-/// Flip the detail pane's reveal state, fetching the now-visible secrets when
-/// turning reveal on. Shared by the list and detail panes' reveal action.
-async fn toggle_reveal<B: Backend>(state: &mut MainState, ui: &mut Ui<'_, B>) -> Result<()> {
-    state.detail.revealed = !state.detail.revealed;
-    if state.detail.revealed {
-        reveal_secrets(state, ui).await?;
+/// The IPC field to fetch for a reveal-gated [`FieldKey`], or `None` if the
+/// field is always shown (username, URI, TOTP, text custom fields, …) and so
+/// has nothing to reveal.
+fn gated_ipc_field(item: &bward_core::VaultItemSummary, fk: &FieldKey) -> Option<Field> {
+    match fk {
+        FieldKey::Password => Some(Field::Password),
+        FieldKey::CardNumber => Some(Field::CardNumber),
+        FieldKey::CardCvv => Some(Field::CardCvv),
+        FieldKey::Notes => Some(Field::NoteBody),
+        FieldKey::CustomField(i) => item
+            .custom_fields
+            .get(*i)
+            .filter(|f| f.hidden)
+            .map(|_| Field::CustomField(*i)),
+        _ => None,
     }
-    Ok(())
 }
 
-/// Fetch and cache the selected item's reveal-gated secrets (password / card
-/// number, plus notes when present) so toggling reveal shows them inline.
-/// Already-cached fields are skipped; fetch errors surface as a toast.
-async fn reveal_secrets<B: Backend>(state: &mut MainState, ui: &mut Ui<'_, B>) -> Result<()> {
+/// Toggle reveal for a single field: hide it if already revealed, otherwise
+/// fetch it (once) and mark it revealed. Non-gated fields are a no-op.
+async fn reveal_field<B: Backend>(
+    state: &mut MainState,
+    ui: &mut Ui<'_, B>,
+    fk: FieldKey,
+) -> Result<()> {
+    if state.detail.revealed.contains(&fk) {
+        state.detail.revealed.remove(&fk);
+        return Ok(());
+    }
     let Some(item) = state.selected_item().cloned() else {
         return Ok(());
     };
-    let mut targets: Vec<(FieldKey, Field)> = Vec::new();
-    match item.kind {
-        bward_core::ItemKind::Login => targets.push((FieldKey::Password, Field::Password)),
-        bward_core::ItemKind::Card => targets.push((FieldKey::CardNumber, Field::CardNumber)),
-        _ => {}
-    }
-    if item.has_notes || item.kind == bward_core::ItemKind::Note {
-        targets.push((FieldKey::Notes, Field::NoteBody));
-    }
-    // Hidden custom fields are reveal-gated; fetch them too.
-    for (i, cf) in item.custom_fields.iter().enumerate() {
-        if cf.hidden {
-            targets.push((FieldKey::CustomField(i), Field::CustomField(i)));
-        }
-    }
-    for (fk, f) in targets {
-        if state.detail.cached_secrets.contains_key(&fk) {
-            continue;
-        }
-        let resp = ui
+    let Some(field) = gated_ipc_field(&item, &fk) else {
+        return Ok(()); // nothing to reveal for an always-shown field
+    };
+    if !state.detail.cached_secrets.contains_key(&fk) {
+        match ui
             .request(
                 &Request::GetSecret {
                     item_id: item.id.clone(),
-                    field: f,
+                    field,
                 },
                 "Fetching…",
             )
-            .await?;
-        match resp {
+            .await?
+        {
             Response::Secret(s) => {
                 state
                     .detail
                     .cached_secrets
-                    .insert(fk, zeroize::Zeroizing::new(s));
+                    .insert(fk.clone(), zeroize::Zeroizing::new(s));
             }
-            Response::Error(e) => state.toast = Some(Toast::error(format!("fetch: {e}"))),
-            _ => {}
+            Response::Error(e) => {
+                state.toast = Some(Toast::error(format!("fetch: {e}")));
+                return Ok(());
+            }
+            _ => return Ok(()),
         }
     }
+    state.detail.revealed.insert(fk);
     Ok(())
+}
+
+/// The field the detail-pane cursor is on, if any.
+fn selected_field_key(state: &MainState) -> Option<FieldKey> {
+    let item = state.selected_item()?;
+    crate::widgets::detail::copyable_fields(item)
+        .get(state.detail.selected)
+        .map(|(_, k)| k.clone())
+}
+
+/// The item's primary reveal-gated field, used by the list pane's Space (which
+/// has no field cursor): password for a login, number for a card, body for a
+/// note. Identities have no gated primary.
+fn primary_gated_field(state: &MainState) -> Option<FieldKey> {
+    match state.selected_item()?.kind {
+        bward_core::ItemKind::Login => Some(FieldKey::Password),
+        bward_core::ItemKind::Card => Some(FieldKey::CardNumber),
+        bward_core::ItemKind::Note => Some(FieldKey::Notes),
+        bward_core::ItemKind::Identity => None,
+    }
 }
 
 /// If the selected item needs a master-password reprompt that hasn't been
