@@ -276,6 +276,17 @@ mod tests {
     }
 
     #[test]
+    fn deleted_date_deserializes_from_camelcase() {
+        let json = r#"{"id":"c1","type":1,"name":"2.n","deletedDate":"2026-05-20T00:00:00Z"}"#;
+        let c: Cipher = serde_json::from_str(json).unwrap();
+        assert_eq!(c.deleted_date.as_deref(), Some("2026-05-20T00:00:00Z"));
+        // ...and a live cipher (no deletedDate) parses to None.
+        let live = r#"{"id":"c2","type":1,"name":"2.n"}"#;
+        let c: Cipher = serde_json::from_str(live).unwrap();
+        assert!(c.deleted_date.is_none());
+    }
+
+    #[test]
     fn login_cipher_with_password() {
         let json = r#"{
             "id":"c1","type":1,"name":"2.name",

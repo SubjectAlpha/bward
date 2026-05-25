@@ -43,11 +43,19 @@ pub fn convert(
         .filter_map(|f| decrypt_folder(f, user_key))
         .collect();
     let organizations = sync.profile.organizations.iter().map(decrypt_org).collect();
-    let items = sync
+    let items: Vec<VaultItem> = sync
         .ciphers
         .iter()
         .filter_map(|c| decrypt_cipher(c, user_key, org_keys))
         .collect();
+    let trashed = items.iter().filter(|i| i.summary.deleted).count();
+    tracing::info!(
+        "vault decrypted: {} ciphers → {} items ({} skipped, {} in trash)",
+        sync.ciphers.len(),
+        items.len(),
+        sync.ciphers.len().saturating_sub(items.len()),
+        trashed,
+    );
     Decrypted {
         items,
         folders,
