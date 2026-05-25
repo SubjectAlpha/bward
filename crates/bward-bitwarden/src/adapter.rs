@@ -244,13 +244,14 @@ fn decrypt_cipher(
         }
     };
 
-    let (username, uri_host) = match &data {
+    let (username, uri_hosts) = match &data {
         VaultItemData::Login(l) => (
             l.username.clone(),
-            l.uris.first().and_then(|u| extract_host(u)),
+            l.uris.iter().filter_map(|u| extract_host(u)).collect::<Vec<_>>(),
         ),
-        _ => (None, None),
+        _ => (None, Vec::new()),
     };
+    let uri_host = uri_hosts.first().cloned();
     let has_totp = matches!(&data, VaultItemData::Login(l) if l.totp_secret.is_some());
     // Secure notes carry their body in `data`, not `notes`; the dedicated Note
     // detail field already covers them, so only flag the side `notes` field here.
@@ -261,6 +262,7 @@ fn decrypt_cipher(
         name: name.clone(),
         username,
         uri_host,
+        uri_hosts,
         kind,
         folder: cipher.folder_id.as_ref().map(|s| FolderId(s.clone())),
         org: cipher.organization_id.as_ref().map(|s| OrgId(s.clone())),

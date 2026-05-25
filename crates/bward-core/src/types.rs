@@ -63,7 +63,12 @@ pub struct VaultItemSummary {
     pub id: ItemId,
     pub name: String,
     pub username: Option<String>,
+    /// Host of the first login URI — shown in the list column and searched.
     pub uri_host: Option<String>,
+    /// Hosts of every login URI (the first equals `uri_host`); the detail pane
+    /// lists one copyable entry per host.
+    #[serde(default)]
+    pub uri_hosts: Vec<String>,
     pub kind: ItemKind,
     pub folder: Option<FolderId>,
     pub org: Option<OrgId>,
@@ -231,6 +236,7 @@ mod draft_tests {
                 name: "Google".into(),
                 username: Some("me".into()),
                 uri_host: Some("google.com".into()),
+                uri_hosts: vec!["google.com".into()],
                 kind: ItemKind::Login,
                 folder: Some(FolderId("f1".into())),
                 org: None,
@@ -271,6 +277,7 @@ mod draft_tests {
                 name: "Codes".into(),
                 username: None,
                 uri_host: None,
+                uri_hosts: vec![],
                 kind: ItemKind::Note,
                 folder: None,
                 org: None,
@@ -355,6 +362,7 @@ mod tests {
             name: "Google".into(),
             username: Some("me@x".into()),
             uri_host: Some("accounts.google.com".into()),
+            uri_hosts: vec!["accounts.google.com".into()],
             kind: ItemKind::Login,
             folder: None,
             org: None,

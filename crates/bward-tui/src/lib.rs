@@ -851,8 +851,11 @@ async fn copy_detail_field<B: Backend>(
                 state.toast = Some(Toast::info("copied username"));
             }
         }
-        FieldKey::Uri(_) => {
-            if let Some(h) = state.selected_item().and_then(|i| i.uri_host.clone()) {
+        FieldKey::Uri(i) => {
+            if let Some(h) = state
+                .selected_item()
+                .and_then(|it| it.uri_hosts.get(i).cloned())
+            {
                 clip(clipboard, &h)?;
                 state.toast = Some(Toast::info("copied URI"));
             }

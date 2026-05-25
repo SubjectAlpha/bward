@@ -229,6 +229,7 @@ mod tests {
             name: name.into(),
             username: None,
             uri_host: None,
+            uri_hosts: vec![],
             kind: ItemKind::Login,
             folder: None,
             org: org.map(|o| bward_core::OrgId(o.into())),

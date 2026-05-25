@@ -64,8 +64,8 @@ pub fn copyable_fields(item: &VaultItemSummary) -> Vec<(&'static str, FieldKey)>
             if item.has_totp {
                 v.push(("TOTP", FieldKey::Totp));
             }
-            if item.uri_host.is_some() {
-                v.push(("URI", FieldKey::Uri(0)));
+            for i in 0..item.uri_hosts.len() {
+                v.push(("URI", FieldKey::Uri(i)));
             }
             v
         }
@@ -94,7 +94,7 @@ fn display_value(key: &FieldKey, item: &VaultItemSummary, state: &DetailState) -
     let cached = state.cached_secrets.get(key);
     match key {
         FieldKey::Username => item.username.clone().unwrap_or_default(),
-        FieldKey::Uri(_) => item.uri_host.clone().unwrap_or_default(),
+        FieldKey::Uri(i) => item.uri_hosts.get(*i).cloned().unwrap_or_default(),
         FieldKey::Totp => match &state.totp_display {
             Some(t) => format!("{}   ⏱ {}s", t.code, t.seconds_remaining),
             None => "fetching…".into(),
@@ -190,6 +190,7 @@ mod tests {
             name: "x".into(),
             username: username.map(str::to_string),
             uri_host: uri.map(str::to_string),
+            uri_hosts: uri.map(str::to_string).into_iter().collect(),
             kind: ItemKind::Login,
             folder: None,
             org: None,
@@ -224,6 +225,20 @@ mod tests {
             f.iter().map(|(l, _)| *l).collect::<Vec<_>>(),
             vec!["Username", "Password", "TOTP", "URI"]
         );
+    }
+
+    #[test]
+    fn login_emits_one_uri_field_per_host() {
+        let mut item = login(Some("u"), false, Some("a.example.com"));
+        item.uri_hosts = vec!["a.example.com".into(), "b.example.com".into()];
+        let f = copyable_fields(&item);
+        let uris: Vec<_> = f.iter().filter(|(l, _)| *l == "URI").collect();
+        assert_eq!(uris.len(), 2);
+        assert_eq!(uris[0].1, FieldKey::Uri(0));
+        assert_eq!(uris[1].1, FieldKey::Uri(1));
+
+        let state = DetailState::default();
+        assert_eq!(display_value(&FieldKey::Uri(1), &item, &state), "b.example.com");
     }
 
     #[test]

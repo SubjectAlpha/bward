@@ -322,6 +322,46 @@ fn cipher_with_valid_per_cipher_key_decrypts() {
     }
 }
 
+#[test]
+fn login_with_multiple_uris_keeps_all_hosts() {
+    let user = fixture_user_key();
+    let iv = [0x33u8; 16];
+    let mut cipher = make_cipher(
+        CipherType::Login,
+        encrypt_type2(&user.enc, &user.mac, iv, b"Cloudflare"),
+    );
+    let uri = |s: &[u8]| LoginUri {
+        uri: Some(encrypt_type2(&user.enc, &user.mac, iv, s)),
+        match_kind: None,
+        uri_checksum: None,
+    };
+    cipher.login = Some(LoginItem {
+        username: None,
+        password: None,
+        password_revision_date: None,
+        totp: None,
+        uris: vec![
+            uri(b"https://dash.cloudflare.com"),
+            uri(b"https://one.dash.cloudflare.com"),
+        ],
+        autofill_on_page_load: None,
+        fido2_credentials: vec![],
+    });
+    let mut sync = empty_sync(empty_profile());
+    sync.ciphers.push(cipher);
+    let decrypted = convert(&sync, &user, &HashMap::new());
+
+    let s = &decrypted.items[0].summary;
+    assert_eq!(s.uri_host.as_deref(), Some("dash.cloudflare.com"));
+    assert_eq!(
+        s.uri_hosts,
+        vec![
+            "dash.cloudflare.com".to_string(),
+            "one.dash.cloudflare.com".to_string()
+        ]
+    );
+}
+
 /// The reported bug: two items with the *same name*, one using a per-cipher
 /// key and one not, must both survive the sync.
 #[test]
