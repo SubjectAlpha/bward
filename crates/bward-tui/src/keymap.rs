@@ -294,6 +294,7 @@ impl Keymap {
         match (self.mode, action) {
             (_, CycleFocus) => "Tab",
             (_, Reveal) => "Space",
+            (_, TreeToggle) => "Space",
             // Vim labels.
             (KeybindMode::Vim, NavDown) => "j/k",
             (KeybindMode::Vim, Search) => "/",

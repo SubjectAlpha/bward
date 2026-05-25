@@ -28,6 +28,7 @@ use tokio::net::UnixStream;
 use tokio_stream::StreamExt as _;
 
 use crate::app::{MainState, Pane, Screen, handle_search_key};
+use crate::keymap::{Action, Context, Keymap};
 use crate::screens::{
     agent_died, confirm, kind_picker, login, main as main_screen, mfa, setup, unlock,
 };
@@ -44,6 +45,7 @@ const SPINNER_INTERVAL: Duration = Duration::from_millis(80);
 struct Ui<'a, B: Backend> {
     terminal: &'a mut Terminal<B>,
     stream: &'a mut UnixStream,
+    keymap: Keymap,
 }
 
 impl<B: Backend> Ui<'_, B> {
@@ -93,6 +95,7 @@ impl<B: Backend> Ui<'_, B> {
 pub async fn run_tui(
     socket_path: PathBuf,
     mock: bool,
+    keybinds: bward_core::KeybindMode,
     mut clipboard: Box<dyn Clipboard>,
 ) -> Result<()> {
     let mut stream = UnixStream::connect(&socket_path).await?;
@@ -107,6 +110,7 @@ pub async fn run_tui(
         let mut ui = Ui {
             terminal: &mut terminal,
             stream: &mut stream,
+            keymap: keymap::Keymap::new(keybinds),
         };
         let screen = decide_initial_screen(&mut ui).await?;
         drive(
@@ -207,7 +211,8 @@ async fn drive<B: Backend>(
     let mut clipboard = ManagedClipboard::new(clipboard);
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
-        ui.terminal.draw(|f| render_screen(f, &screen))?;
+        let km = ui.keymap;
+        ui.terminal.draw(|f| render_screen(f, &screen, &km))?;
 
         tokio::select! {
             _ = tick.tick() => {
@@ -318,13 +323,13 @@ fn is_broken_pipe(e: &anyhow::Error) -> bool {
     })
 }
 
-fn render_screen(f: &mut ratatui::prelude::Frame<'_>, screen: &Screen) {
+fn render_screen(f: &mut ratatui::prelude::Frame<'_>, screen: &Screen, keymap: &Keymap) {
     match screen {
         Screen::Setup(s) => setup::render(f, s),
         Screen::Login(s) => login::render(f, s),
         Screen::Mfa(s) => mfa::render(f, s),
         Screen::Unlock(s) => unlock::render(f, s),
-        Screen::Main(s) => main_screen::render(f, s),
+        Screen::Main(s) => main_screen::render(f, s, keymap),
         Screen::AgentDied(s) => agent_died::render(f, s),
         Screen::KindPicker(s) => kind_picker::render(f, s),
         Screen::Form(s) => {
@@ -506,39 +511,50 @@ async fn handle_main<B: Backend>(
     ui: &mut Ui<'_, B>,
     clipboard: &mut ManagedClipboard<'_>,
 ) -> Result<Transition> {
-    use crossterm::event::KeyCode::*;
+    let km = ui.keymap;
 
     // While the reprompt is open it captures every key.
     if state.reprompt.is_some() {
         return handle_reprompt_key(state, key, ui).await;
     }
 
-    if key.code == Tab {
-        state.cycle_focus();
-        return Ok(Transition::Stay);
-    }
+    let ctx = match state.focus {
+        Pane::Tree => Context::Tree,
+        Pane::List => Context::List,
+        Pane::Detail => Context::Detail,
+        Pane::Search => Context::Search,
+    };
+    let action = km.action(ctx, key);
 
+    // Search pane: command keys act; everything else is typed into the query.
     if state.focus == Pane::Search {
-        let _ = handle_search_key(state, key);
-        return Ok(Transition::Stay);
-    }
-
-    // `q` quits from any (non-search) pane.
-    if key.code == Char('q') {
-        return Ok(Transition::Quit);
-    }
-
-    // Cycle the sidebar's item-type filter from any non-search pane.
-    if key.code == Char('t') {
-        if state.tree.cycle_type() == TreeAction::SelectionChanged {
-            state.list_selected = 0;
-            state.detail = DetailState::default();
+        if action == Some(Action::CycleFocus) {
+            state.cycle_focus();
+        } else {
+            let _ = handle_search_key(state, key);
         }
         return Ok(Transition::Stay);
     }
 
+    // Actions available from any of tree / list / detail.
+    match action {
+        Some(Action::CycleFocus) => {
+            state.cycle_focus();
+            return Ok(Transition::Stay);
+        }
+        Some(Action::Quit) => return Ok(Transition::Quit),
+        Some(Action::CycleType) => {
+            if state.tree.cycle_type() == TreeAction::SelectionChanged {
+                state.list_selected = 0;
+                state.detail = DetailState::default();
+            }
+            return Ok(Transition::Stay);
+        }
+        _ => {}
+    }
+
     if state.focus == Pane::Tree {
-        match state.tree.handle_key(key) {
+        match state.tree.handle_action(action) {
             TreeAction::SelectionChanged => {
                 state.list_selected = 0;
                 state.detail = DetailState::default();
@@ -549,10 +565,10 @@ async fn handle_main<B: Backend>(
     }
 
     if state.focus == Pane::Detail {
-        match key.code {
-            Char('j') | Down => state.detail_down(),
-            Char('k') | Up => state.detail_up(),
-            Char(' ') => {
+        match action {
+            Some(Action::NavDown) => state.detail_down(),
+            Some(Action::NavUp) => state.detail_up(),
+            Some(Action::Reveal) => {
                 if gate_reprompt(state) {
                     return Ok(Transition::Stay);
                 }
@@ -561,16 +577,16 @@ async fn handle_main<B: Backend>(
                     reveal_secrets(state, ui).await?;
                 }
             }
-            Char('c') => {
+            Some(Action::CopyField) => {
                 if gate_reprompt(state) {
                     return Ok(Transition::Stay);
                 }
-                if let Some(key) = state.selected_item().and_then(|item| {
+                if let Some(fk) = state.selected_item().and_then(|item| {
                     crate::widgets::detail::copyable_fields(item)
                         .get(state.detail.selected)
                         .map(|(_, k)| k.clone())
                 }) {
-                    copy_detail_field(state, ui, clipboard, key).await?;
+                    copy_detail_field(state, ui, clipboard, fk).await?;
                 }
             }
             _ => {}
@@ -579,37 +595,36 @@ async fn handle_main<B: Backend>(
     }
 
     // List pane.
-    match key.code {
-        Char('Q') => {
+    match action {
+        Some(Action::Lock) => {
             let _ = ui.request(&Request::Lock, "Locking…").await?;
             Ok(Transition::Quit)
         }
-        Esc => Ok(Transition::Quit),
-        Char('/') => {
+        Some(Action::Search) => {
             state.focus = Pane::Search;
             Ok(Transition::Stay)
         }
-        Char('j') | Down => {
+        Some(Action::NavDown) => {
             state.move_down();
             state.detail = DetailState::default();
             Ok(Transition::Stay)
         }
-        Char('k') | Up => {
+        Some(Action::NavUp) => {
             state.move_up();
             state.detail = DetailState::default();
             Ok(Transition::Stay)
         }
-        PageDown => {
+        Some(Action::PageDown) => {
             state.page_down();
             state.detail = DetailState::default();
             Ok(Transition::Stay)
         }
-        PageUp => {
+        Some(Action::PageUp) => {
             state.page_up();
             state.detail = DetailState::default();
             Ok(Transition::Stay)
         }
-        Char(' ') => {
+        Some(Action::Reveal) => {
             if gate_reprompt(state) {
                 return Ok(Transition::Stay);
             }
@@ -619,9 +634,7 @@ async fn handle_main<B: Backend>(
             }
             Ok(Transition::Stay)
         }
-        // `c` and `p` both copy the password (the common case). Other fields are
-        // copied from the detail pane (Tab to it, j/k to select, c to copy).
-        Char('c') | Char('p') => {
+        Some(Action::CopyPassword) => {
             if gate_reprompt(state) {
                 return Ok(Transition::Stay);
             }
@@ -636,7 +649,7 @@ async fn handle_main<B: Backend>(
             .await?;
             Ok(Transition::Stay)
         }
-        Char('u') => {
+        Some(Action::CopyUsername) => {
             if gate_reprompt(state) {
                 return Ok(Transition::Stay);
             }
@@ -652,7 +665,7 @@ async fn handle_main<B: Backend>(
             }
             Ok(Transition::Stay)
         }
-        Char('r') => {
+        Some(Action::Resync) => {
             let _ = ui.request(&Request::Sync, "Syncing vault…").await?;
             if let Ok(fresh) = load_main(ui).await {
                 *state = fresh;
@@ -660,7 +673,7 @@ async fn handle_main<B: Backend>(
             state.toast = Some(Toast::info("resynced"));
             Ok(Transition::Stay)
         }
-        Char('o') | Enter => {
+        Some(Action::OpenUri) => {
             if let Some(item) = state.selected_item() {
                 let id = item.id.clone();
                 let host_present = item.uri_host.is_some();
@@ -690,7 +703,7 @@ async fn handle_main<B: Backend>(
             }
             Ok(Transition::Stay)
         }
-        Char('D') => {
+        Some(Action::DeleteItem) => {
             let in_trash = state.tree.item_filter() == crate::widgets::ItemFilter::Trash;
             let Some(item) = state.selected_item().cloned() else {
                 return Ok(Transition::Stay);
@@ -711,7 +724,7 @@ async fn handle_main<B: Backend>(
             };
             Ok(Transition::Goto(Screen::Confirm(cs)))
         }
-        Char('R') => {
+        Some(Action::RestoreItem) => {
             let in_trash = state.tree.item_filter() == crate::widgets::ItemFilter::Trash;
             if !in_trash {
                 state.toast = Some(Toast::warn("only trashed items can be restored"));
@@ -730,10 +743,10 @@ async fn handle_main<B: Backend>(
             )
             .await
         }
-        Char('n') => Ok(Transition::Goto(Screen::KindPicker(
+        Some(Action::NewItem) => Ok(Transition::Goto(Screen::KindPicker(
             kind_picker::KindPickerState::new(),
         ))),
-        Char('E') => {
+        Some(Action::EditItem) => {
             let in_trash = state.tree.item_filter() == ItemFilter::Trash;
             if in_trash {
                 state.toast = Some(Toast::warn("restore before editing"));

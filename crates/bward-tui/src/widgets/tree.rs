@@ -3,11 +3,12 @@
 use std::collections::HashSet;
 
 use bward_core::{Folder, FolderId, ItemKind, OrgId, Organization};
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::prelude::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState};
+
+use crate::keymap::Action;
 
 /// Rows a Page Up/Down jump moves in the tree.
 const PAGE: usize = 10;
@@ -199,30 +200,30 @@ impl TreeWidget {
         out
     }
 
-    pub fn handle_key(&mut self, key: KeyEvent) -> TreeAction {
+    pub fn handle_action(&mut self, action: Option<Action>) -> TreeAction {
         let visible = self.visible_indices();
         if visible.is_empty() {
             return TreeAction::None;
         }
-        match key.code {
-            KeyCode::Char('j') | KeyCode::Down if self.selected + 1 < visible.len() => {
+        match action {
+            Some(Action::NavDown) if self.selected + 1 < visible.len() => {
                 self.selected += 1;
                 return TreeAction::SelectionChanged;
             }
-            KeyCode::Char('k') | KeyCode::Up if self.selected > 0 => {
+            Some(Action::NavUp) if self.selected > 0 => {
                 self.selected -= 1;
                 return TreeAction::SelectionChanged;
             }
-            KeyCode::PageDown if self.selected < visible.len() - 1 => {
+            Some(Action::PageDown) if self.selected < visible.len() - 1 => {
                 let last = visible.len() - 1;
                 self.selected = (self.selected + PAGE).min(last);
                 return TreeAction::SelectionChanged;
             }
-            KeyCode::PageUp if self.selected > 0 => {
+            Some(Action::PageUp) if self.selected > 0 => {
                 self.selected = self.selected.saturating_sub(PAGE);
                 return TreeAction::SelectionChanged;
             }
-            KeyCode::Char(' ') | KeyCode::Enter => {
+            Some(Action::TreeToggle) => {
                 let node_idx = visible[self.selected];
                 let id = self.nodes[node_idx].id.clone();
                 if self.expanded.contains(&id) {
@@ -232,7 +233,7 @@ impl TreeWidget {
                 }
                 return TreeAction::SelectionChanged;
             }
-            KeyCode::Char('l') | KeyCode::Right => {
+            Some(Action::NavRight) => {
                 let node_idx = visible[self.selected];
                 let id = self.nodes[node_idx].id.clone();
                 if !self.expanded.contains(&id) {
@@ -240,7 +241,7 @@ impl TreeWidget {
                     return TreeAction::SelectionChanged;
                 }
             }
-            KeyCode::Char('h') | KeyCode::Left => {
+            Some(Action::NavLeft) => {
                 let node_idx = visible[self.selected];
                 let id = self.nodes[node_idx].id.clone();
                 if self.expanded.contains(&id) {
@@ -404,11 +405,14 @@ mod tests {
         assert_eq!(t.item_filter(), ItemFilter::All);
     }
 
+    use crate::keymap::{Context, Keymap, KeybindMode};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    /// Drive a key through the vim keymap (as the live app does) into the tree.
     fn press(t: &mut TreeWidget, c: char) {
-        t.handle_key(KeyEvent::new(
-            KeyCode::Char(c),
-            crossterm::event::KeyModifiers::NONE,
-        ));
+        let km = Keymap::new(KeybindMode::Vim);
+        let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+        t.handle_action(km.action(Context::Tree, key));
     }
 
     /// Navigate `j` until `item_filter()` satisfies `pred` (bounded so layout
@@ -482,10 +486,7 @@ mod tests {
         let mut t = TreeWidget::from_data(&[], &[]);
         let visible = t.visible_indices().len();
         for _ in 0..visible {
-            t.handle_key(KeyEvent::new(
-                KeyCode::Char('j'),
-                crossterm::event::KeyModifiers::NONE,
-            ));
+            press(&mut t, 'j');
         }
         assert_eq!(t.item_filter(), ItemFilter::Trash);
     }

@@ -6,9 +6,10 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 
 use crate::app::{MainState, Pane};
+use crate::keymap::{Action, Keymap};
 use crate::widgets::{detail, toast};
 
-pub fn render(f: &mut Frame<'_>, state: &MainState) {
+pub fn render(f: &mut Frame<'_>, state: &MainState, keymap: &Keymap) {
     let area = f.area();
     let outer = Block::default().borders(Borders::ALL).title("bward");
     let inner = outer.inner(area);
@@ -108,13 +109,40 @@ pub fn render(f: &mut Frame<'_>, state: &MainState) {
 
     toast::render(f, rows[2], state.toast.as_ref());
 
+    let lbl = |a: Action| keymap.label(a);
     let hint = match state.focus {
-        Pane::Tree => "j/k:nav  Space:expand  t:type  Tab:next  q:quit",
-        Pane::List => {
-            "j/k:nav  /:search  t:type  c:copy-pass  u:user  n:new  E:edit  D:del  R:restore  Tab:detail  q:quit"
-        }
-        Pane::Detail => "j/k:field  c:copy  Space:reveal  t:type  Tab:next  q:quit",
-        Pane::Search => "Esc:clear  Enter:done  type to filter",
+        Pane::Tree => format!(
+            "{}:nav  {}:expand  {}:type  {}:next  {}:quit",
+            lbl(Action::NavDown),
+            lbl(Action::TreeToggle),
+            lbl(Action::CycleType),
+            lbl(Action::CycleFocus),
+            lbl(Action::Quit),
+        ),
+        Pane::List => format!(
+            "{}:nav  {}:search  {}:type  {}:copy-pass  {}:user  {}:new  {}:edit  {}:del  {}:restore  {}:detail  {}:quit",
+            lbl(Action::NavDown),
+            lbl(Action::Search),
+            lbl(Action::CycleType),
+            lbl(Action::CopyPassword),
+            lbl(Action::CopyUsername),
+            lbl(Action::NewItem),
+            lbl(Action::EditItem),
+            lbl(Action::DeleteItem),
+            lbl(Action::RestoreItem),
+            lbl(Action::CycleFocus),
+            lbl(Action::Quit),
+        ),
+        Pane::Detail => format!(
+            "{}:field  {}:copy  {}:reveal  {}:type  {}:next  {}:quit",
+            lbl(Action::NavDown),
+            lbl(Action::CopyField),
+            lbl(Action::Reveal),
+            lbl(Action::CycleType),
+            lbl(Action::CycleFocus),
+            lbl(Action::Quit),
+        ),
+        Pane::Search => "Esc:clear  Enter:done  type to filter".to_string(),
     };
     f.render_widget(Paragraph::new(hint), rows[3]);
 }

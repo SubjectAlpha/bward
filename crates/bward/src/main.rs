@@ -89,5 +89,12 @@ async fn run_agent_cmd(socket: PathBuf, mock: bool) -> Result<()> {
 async fn run_tui_cmd(socket: PathBuf, mock: bool) -> Result<()> {
     bward_tui::recovery::ensure_agent(&socket, mock).await?;
     let clipboard = bward_clipboard::select().with_context(|| "no clipboard backend available")?;
-    bward_tui::run_tui(socket, mock, clipboard).await
+    // The TUI reads the keybind preset straight from the config file (the agent
+    // owns the rest of the config). Missing/unparseable config → vim default.
+    let keybinds = bward_core::Config::load_from(&bward_core::Config::default_path())
+        .ok()
+        .flatten()
+        .map(|c| c.keybinds)
+        .unwrap_or_default();
+    bward_tui::run_tui(socket, mock, keybinds, clipboard).await
 }
